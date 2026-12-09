@@ -1,4 +1,14 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
 /* Cegah halaman melebar/terpotong di HP & Tablet */
 html,
 body,
@@ -6,6 +16,16 @@ body,
   max-width: 100%;
   overflow-x: hidden;
   -webkit-text-size-adjust: 100%;
+}
+
+html {
+  background-color: #f9fafb;
+  color: #1f2937;
+}
+
+html.dark {
+  background-color: #0f172a;
+  color: #f1f5f9;
 }
 
 /* Scroll tabel mulus di layar sentuh (HP/Tablet) */

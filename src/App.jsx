@@ -5,9 +5,6 @@ import {
   signOut,
   onAuthStateChanged,
   createUserWithEmailAndPassword,
-  updatePassword,
-  reauthenticateWithCredential,
-  EmailAuthProvider,
 } from "firebase/auth";
 import {
   collection,
@@ -49,11 +46,23 @@ import {
   ArrowUpCircle,
   Clock,
   Activity,
-  Lock,
   Menu,
   X,
   Search,
+  Map as MapIcon,
+  Sun,
+  Moon,
+  Save,
+  User,
 } from "lucide-react";
+import DenahBlokVisual from "./components/DenahBlokVisual";
+import DynamicQrisCard from "./components/DynamicQrisCard";
+import AdminQrisDinamis from "./components/AdminQrisDinamis";
+import {
+  DEFAULT_STATIC_QRIS,
+  QRIS_STORAGE_KEY,
+  computeRemainingBill,
+} from "./utils/qris";
 
 // ==========================================
 // KONFIGURASI REKENING, IURAN & BANTUAN
@@ -65,7 +74,7 @@ const CONFIG = {
   waBantuan: "6282230280004",
   bca: { bank: "Bank BCA", norek: "3301144677", an: "Abdur Rouf" },
   bri: { bank: "Bank BRI", norek: "628801016232530", an: "Abdur Rouf" },
-  qrisUrl: "/qris.jpeg",
+  qrisUrl: "/assets/aistudio/ID1024345947369_407465af.jpeg",
 };
 
 const BULAN_LIST = [
@@ -403,7 +412,7 @@ const downloadKwitansiPNG = (trx, wargaData = {}) => {
 // ==========================================
 // ADMIN: DENAH INTERAKTIF BLOK 9
 // ==========================================
-function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmin = true }) {
+function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmin = true, isDark = false }) {
   const [selectedWarga, setSelectedWarga] = useState(null);
   const [filterStatus, setFilterStatus] = useState("SEMUA");
   const [cariDenah, setCariDenah] = useState("");
@@ -509,13 +518,14 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
 
   // Filter pencarian & status
   const filteredDenah = dataDenah.filter((w) => {
-    if (filterStatus === "LUNAS" && (w.bulanNunggak.length > 0 || w.isTidakAktif)) return false;
-    if (filterStatus === "NUNGGAK" && (w.bulanNunggak.length === 0 || w.isTidakAktif)) return false;
+    if (isAdmin && filterStatus === "LUNAS" && (w.bulanNunggak.length > 0 || w.isTidakAktif)) return false;
+    if (isAdmin && filterStatus === "NUNGGAK" && (w.bulanNunggak.length === 0 || w.isTidakAktif)) return false;
     if (cariDenah.trim()) {
       const q = cariDenah.trim().toLowerCase();
       const cocok =
         (w.nama || "").toLowerCase().includes(q) ||
-        (w.blok || "").toLowerCase().includes(q);
+        (w.blok || "").toLowerCase().includes(q) ||
+        (w.hp || "").toLowerCase().includes(q);
       if (!cocok) return false;
     }
     return true;
@@ -523,20 +533,6 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
 
   const jmlLunas = dataDenah.filter((w) => !w.isTidakAktif && w.bulanNunggak.length === 0).length;
   const jmlNunggak = dataDenah.filter((w) => !w.isTidakAktif && w.bulanNunggak.length > 0).length;
-
-  const getWarnaKartu = (w) => {
-    if (w.isTidakAktif) return "bg-gray-100 border-gray-300 text-gray-500";
-    if (w.bulanNunggak.length === 0) return "bg-emerald-50 border-emerald-400 text-emerald-900 hover:bg-emerald-100";
-    if (w.bulanNunggak.length <= 2) return "bg-amber-50 border-amber-400 text-amber-900 hover:bg-amber-100";
-    return "bg-red-50 border-red-400 text-red-900 hover:bg-red-100";
-  };
-
-  const getBadgeStatus = (w) => {
-    if (w.isTidakAktif) return { text: "Nonaktif", cls: "bg-gray-300 text-gray-700" };
-    if (w.bulanNunggak.length === 0) return { text: "LUNAS", cls: "bg-emerald-600 text-white" };
-    if (w.bulanNunggak.length <= 2) return { text: `-${w.bulanNunggak.length} Bln`, cls: "bg-amber-500 text-white" };
-    return { text: `-${w.bulanNunggak.length} Bln`, cls: "bg-red-600 text-white" };
-  };
 
   const bukaWA = (w) => {
     const teksPesan = isAdmin
@@ -557,9 +553,15 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
       {/* Header & Ringkasan */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg sm:text-xl font-bold text-gray-900">Denah Interaktif BLOK 9</h3>
-          <p className="text-xs sm:text-sm text-gray-500">
-            Status iuran s/d <b>{NAMA_BULAN[bulanIni - 1]} {tahunIni}</b>. Klik rumah untuk cek detail tunggakan.
+          <h3 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-slate-100">Denah Interaktif BLOK 9</h3>
+          <p className="text-xs sm:text-sm text-gray-500 dark:text-slate-400">
+            {isAdmin ? (
+              <>
+                Status iuran s/d <b>{NAMA_BULAN[bulanIni - 1]} {tahunIni}</b>. Klik rumah untuk cek detail tunggakan.
+              </>
+            ) : (
+              <>Klik rumah pada denah untuk melihat nomor HP &amp; menyapa warga.</>
+            )}
           </p>
         </div>
 
@@ -568,276 +570,148 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
             type="text"
             value={cariDenah}
             onChange={(e) => setCariDenah(e.target.value)}
-            placeholder="Cari nama / no rumah..."
-            className="w-full sm:w-48 px-3 py-2 rounded-xl border border-gray-300 text-xs bg-white focus:ring-2 focus:ring-orange-500 outline-none"
+            placeholder={isAdmin ? "Cari nama / no rumah..." : "Cari nama / no rumah / HP..."}
+            className="w-full sm:w-52 px-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-orange-500 outline-none"
           />
-          <div className="flex rounded-xl overflow-hidden border border-gray-300 text-xs font-bold">
-            {[
-              ["SEMUA", `Semua (${dataDenah.length})`],
-              ["LUNAS", `Lunas (${jmlLunas})`],
-              ["NUNGGAK", `Nunggak (${jmlNunggak})`],
-            ].map(([val, label]) => (
-              <button
-                key={val}
-                onClick={() => setFilterStatus(val)}
-                className={`px-3 py-2 ${
-                  filterStatus === val ? "bg-orange-500 text-white" : "bg-white text-gray-600 hover:bg-gray-50"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {isAdmin && (
+            <div className="flex rounded-xl overflow-hidden border border-gray-300 dark:border-slate-700 text-xs font-bold">
+              {[
+                ["SEMUA", `Semua (${dataDenah.length})`],
+                ["LUNAS", `Lunas (${jmlLunas})`],
+                ["NUNGGAK", `Nunggak (${jmlNunggak})`],
+              ].map(([val, label]) => (
+                <button
+                  key={val}
+                  onClick={() => setFilterStatus(val)}
+                  className={`px-3 py-2 ${
+                    filterStatus === val
+                      ? "bg-orange-500 text-white"
+                      : "bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Legenda Warna */}
-      <div className="flex flex-wrap items-center gap-3 text-[11px] sm:text-xs bg-white p-3 rounded-xl border border-gray-200">
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-500 inline-block" /> Lunas</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-400 inline-block" /> Nunggak 1–2 Bln</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-red-500 inline-block" /> Nunggak ≥3 Bln</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-gray-300 inline-block" /> Tidak Aktif</span>
-      </div>
-{/* Denah 2 Baris Rapi + Kompas Utara, Rapat Taman & Support Merge */}
-      <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-sm">
-        {filteredDenah.length === 0 ? (
-          <div className="text-center py-8 text-sm text-gray-400">
-            Data rumah tidak ditemukan.
-          </div>
-        ) : (
-          <div className="overflow-x-auto pb-2">
-            {(() => {
-              const BATAS_GANG = 34; // No. 33 & 34 ke bawah di kanan, No. 35 & 36 ke atas di kiri
-
-              const semuaRumah = [...filteredDenah].sort(
-                (a, b) => (b.noRumah || 0) - (a.noRumah || 0)
-              );
-
-              const atasKiri = semuaRumah.filter((w) => w.noRumah > BATAS_GANG && w.noRumah % 2 !== 0);
-              const bawahKiri = semuaRumah.filter((w) => w.noRumah > BATAS_GANG && w.noRumah % 2 === 0);
-              const atasKanan = semuaRumah.filter((w) => w.noRumah <= BATAS_GANG && w.noRumah % 2 !== 0);
-              const bawahKanan = semuaRumah.filter((w) => w.noRumah <= BATAS_GANG && w.noRumah % 2 === 0);
-
-              const adaKiri = atasKiri.length > 0 || bawahKiri.length > 0;
-              const adaKanan = atasKanan.length > 0 || bawahKanan.length > 0;
-
-              const renderRumah = (w) => {
-                const badge = getBadgeStatus(w);
-                const isMerged = Boolean(w.is_merged);
-                const labelNo = isMerged
-                  ? (w.blok || "").replace(/.*no\.?\s*/i, "").trim() || w.noRumah
-                  : w.noRumah !== 9999
-                  ? w.noRumah
-                  : "-";
-
-                return (
-                  <button
-                    key={w.id}
-                    onClick={() => setSelectedWarga(w)}
-                    className={`${
-                      isMerged ? "w-[200px] sm:w-[232px]" : "w-24 sm:w-28"
-                    } h-[86px] shrink-0 p-2 rounded-xl border text-left transition-all shadow-sm hover:shadow active:scale-95 flex flex-col justify-between ${getWarnaKartu(w)}`}
-                  >
-                    <div className="flex items-center justify-between gap-1 w-full">
-                      <span className="text-xs sm:text-sm font-black truncate">
-                        {labelNo}
-                      </span>
-                      <span className={`text-[9px] px-1.5 py-0.5 rounded-md font-bold shrink-0 ${badge.cls}`}>
-                        {badge.text}
-                      </span>
-                    </div>
-                    <div className="mt-1">
-                      <div className="text-[10px] sm:text-xs font-bold leading-tight line-clamp-2 uppercase">
-                        {w.nama || "-"}
-                      </div>
-                    </div>
-                  </button>
-                );
-              };
-
-              return (
-                <div className="inline-flex items-stretch min-w-full">
-                  {/* KOMPAS UTARA */}
-                  <div className="w-11 shrink-0 flex flex-col items-center justify-start pt-2 pr-2 select-none">
-                    <span className="text-[11px] font-black text-slate-800 tracking-wider leading-none mb-1">
-                      UTARA
-                    </span>
-                    <svg viewBox="0 0 24 28" className="w-6 h-7 text-red-600 fill-current">
-                      <path d="M12 1 L22 25 L12 18 L2 25 Z" />
-                    </svg>
-                  </div>
-
-                  {/* SISI KIRI GANG (TAMAN + RUMAH KIRI + AREA MASJID) */}
-                  {adaKiri && (
-                    <div className="flex flex-col shrink-0">
-                      {/* Baris Atas Kiri: Taman + Jalan Blok 10 + Ganjil */}
-                      <div className="flex items-stretch">
-                        <div className="w-14 shrink-0 mr-2 flex flex-col">
-                          <div className="flex-1 rounded-xl bg-emerald-50 border-2 border-emerald-300 flex items-center justify-center p-1 shadow-sm">
-                            <span className="text-[10px] font-black text-emerald-800 tracking-widest uppercase [writing-mode:vertical-rl] rotate-180">
-                              🌳 TAMAN
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col flex-1">
-                          <div className="h-7 bg-slate-200/80 px-6 flex items-center justify-around text-[10px] font-bold tracking-[0.25em] text-slate-500 uppercase rounded-tl-md">
-                            <span>JALAN BLOK 10</span>
-                            <span>JALAN BLOK 10</span>
-                          </div>
-                          <div className="flex items-stretch justify-end gap-2 py-2.5 pl-1 pr-2.5 border-b border-dashed border-slate-300">
-                            {atasKiri.map((w) => renderRumah(w))}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Jalan Blok 9 (Sisi Kiri) */}
-                      <div className="h-9 bg-slate-200/80 flex items-center">
-                        <div className="w-16 shrink-0" />
-                        <div className="flex-1 px-6 flex items-center justify-around text-[11px] font-extrabold tracking-[0.25em] text-slate-600 uppercase">
-                          <span>JALAN BLOK 9</span>
-                          <span>JALAN BLOK 9</span>
-                        </div>
-                      </div>
-
-                      {/* Baris Bawah Kiri: Jalan Ujung + Genap + Area Masjid */}
-                      <div className="flex items-stretch">
-                        <div className="w-14 shrink-0 mr-2 bg-slate-200/80 rounded-b-md" />
-                        <div className="flex flex-col flex-1">
-                          <div className="flex items-stretch justify-end gap-2 py-2.5 pl-1 pr-2.5 border-t border-dashed border-slate-300">
-                            {bawahKiri.map((w) => renderRumah(w))}
-                            {adaKanan && (
-                              <div className="w-[200px] sm:w-[232px] h-[86px] shrink-0 rounded-xl bg-sky-50 border-2 border-sky-400 flex flex-col items-center justify-center px-2 text-center shadow-sm">
-                                <span className="text-base">🕌</span>
-                                <span className="text-[11px] sm:text-xs font-black text-sky-900 uppercase tracking-wider">
-                                  AREA MASJID
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                          <div className="h-7" />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* GANG TENGAH LURUS */}
-                  {adaKiri && adaKanan && (
-                    <div className="w-10 shrink-0 bg-slate-200/80 rounded-bl-md" />
-                  )}
-
-                  {/* SISI KANAN GANG (NO. 33/34 SAMPAI NO. 1/2) */}
-                  {adaKanan && (
-                    <div className="flex flex-col shrink-0">
-                      <div className="h-7 bg-slate-200/80 px-6 flex items-center justify-around text-[10px] font-bold tracking-[0.25em] text-slate-500 uppercase">
-                        <span>JALAN BLOK 10</span>
-                        <span>JALAN BLOK 10</span>
-                        <span>JALAN BLOK 10</span>
-                      </div>
-
-                      <div className="flex items-stretch gap-2 py-2.5 px-2.5 border-b border-dashed border-slate-300">
-                        {atasKanan.map((w) => renderRumah(w))}
-                      </div>
-
-                      <div className="h-9 bg-slate-200/80 px-6 flex items-center justify-around text-[11px] font-extrabold tracking-[0.25em] text-slate-600 uppercase">
-                        <span>JALAN BLOK 9</span>
-                        <span>JALAN BLOK 9</span>
-                        <span>JALAN BLOK 9</span>
-                      </div>
-
-                      <div className="flex items-stretch gap-2 py-2.5 px-2.5 border-t border-dashed border-slate-300">
-                        {bawahKanan.map((w) => renderRumah(w))}
-                      </div>
-
-                      <div className="h-7 bg-slate-200/80 px-6 flex items-center justify-around text-[10px] font-bold tracking-[0.25em] text-slate-500 uppercase">
-                        <span>JALAN BLOK 8</span>
-                        <span>JALAN BLOK 8</span>
-                        <span>JALAN BLOK 8</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* JALAN UJUNG KANAN */}
-                  <div className="w-8 shrink-0 bg-slate-200/80 rounded-r-md flex items-center justify-center">
-                    <span className="text-[10px] font-extrabold text-slate-600 tracking-widest uppercase [writing-mode:vertical-rl] rotate-180">
-                      JALAN
-                    </span>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        )}
-      </div>
+      {isAdmin ? (
+        <div className="flex flex-wrap items-center gap-3 text-[11px] sm:text-xs bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 p-3 rounded-xl border border-gray-200 dark:border-slate-800">
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-500 inline-block" /> Lunas</span>
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-400 inline-block" /> Nunggak 1–2 Bln</span>
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-red-500 inline-block" /> Nunggak ≥3 Bln</span>
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-gray-300 inline-block" /> Tidak Aktif</span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-4 text-[11px] sm:text-xs bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 p-3 rounded-xl border border-gray-200 dark:border-slate-800">
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-sky-400 inline-block" /> Rumah Warga Aktif</span>
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-gray-300 inline-block" /> Tidak Aktif</span>
+        </div>
+      )}
+      {/* Gambar Denah Responsif BLOK 9 BSR */}
+      <DenahBlokVisual
+        allData={dataDenah}
+        filteredData={filteredDenah}
+        hasActiveFilter={(isAdmin && filterStatus !== "SEMUA") || Boolean(cariDenah.trim())}
+        periodeLabel={`${NAMA_BULAN[bulanIni - 1]} ${tahunIni}`}
+        isAdmin={isAdmin}
+        isDark={isDark}
+        fmtRp={fmtRp}
+        onSelectWarga={(w) => {
+          setShowFormCash(false);
+          setSelectedWarga(w);
+        }}
+        onResetFilter={() => {
+          setFilterStatus("SEMUA");
+          setCariDenah("");
+        }}
+      />
       {/* Popup Detail Saat Rumah Diklik */}
       {selectedWarga && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setSelectedWarga(null)}
         >
           <div
-            className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4 shadow-xl"
+            className="bg-white dark:bg-slate-900 border border-transparent dark:border-slate-800 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-2 border-b pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-gray-200 dark:border-slate-800 pb-3">
               <div>
-                <span className="text-xs font-bold text-orange-600 uppercase">{selectedWarga.blok}</span>
-                <h4 className="text-lg font-extrabold text-gray-900">{selectedWarga.nama}</h4>
-                <p className="text-xs text-gray-500">HP: {selectedWarga.hp || "-"}</p>
+                <span className="text-xs font-bold text-orange-600 dark:text-orange-400 uppercase">{selectedWarga.blok}</span>
+                <h4 className="text-lg font-extrabold text-gray-900 dark:text-slate-100">{selectedWarga.nama}</h4>
+                <p className="text-xs text-gray-500 dark:text-slate-400">HP: {selectedWarga.hp || "-"}</p>
               </div>
               <button
                 onClick={() => setSelectedWarga(null)}
-                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 font-bold text-gray-600"
+                className="w-8 h-8 rounded-full bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 font-bold text-gray-600 dark:text-slate-300"
               >
                 ✕
               </button>
             </div>
 
-            {selectedWarga.isTidakAktif ? (
-              <div className="p-4 rounded-xl bg-gray-100 text-center text-sm font-bold text-gray-600">
+            {!isAdmin ? (
+              <div className="space-y-3">
+                <div className="p-4 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 space-y-1">
+                  <div className="text-xs font-semibold text-sky-700 dark:text-sky-300">Nomor HP Warga</div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
+                    {selectedWarga.hp || "-"}
+                  </div>
+                  {selectedWarga.isTidakAktif && (
+                    <div className="text-xs font-semibold text-gray-500 dark:text-slate-400 pt-1">
+                      Status Rumah: Tidak Aktif
+                    </div>
+                  )}
+                </div>
+                {!selectedWarga.isTidakAktif && (
+                  <button
+                    onClick={() => bukaWA(selectedWarga)}
+                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm"
+                  >
+                    Sapa Warga via WhatsApp
+                  </button>
+                )}
+              </div>
+            ) : selectedWarga.isTidakAktif ? (
+              <div className="p-4 rounded-xl bg-gray-100 dark:bg-slate-800 text-center text-sm font-bold text-gray-600 dark:text-slate-300">
                 Status Rumah: Tidak Aktif
               </div>
             ) : selectedWarga.bulanNunggak.length === 0 ? (
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
-                <div className="text-emerald-700 font-extrabold text-base">✅ LUNAS</div>
-                <div className="text-xs text-emerald-600 mt-1">
+              <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center">
+                <div className="text-emerald-700 dark:text-emerald-400 font-extrabold text-base">✅ LUNAS</div>
+                <div className="text-xs text-emerald-600 dark:text-emerald-300 mt-1">
                   Sudah lunas sampai {NAMA_BULAN[bulanIni - 1]} {tahunIni}
                 </div>
-                {!isAdmin && (
-  <button
-    onClick={() => bukaWA(selectedWarga)}
-    className="mt-3 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm"
-  >
-    Sapa Warga
-  </button>
-)}
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between">
+                <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 flex items-center justify-between">
                   <div>
-                    <div className="text-xs text-red-600 font-semibold">Total Tunggakan</div>
-                    <div className="text-lg font-black text-red-700">
+                    <div className="text-xs text-red-600 dark:text-red-400 font-semibold">Total Tunggakan</div>
+                    <div className="text-lg font-black text-red-700 dark:text-red-300">
                       {selectedWarga.bulanNunggak.length} Bulan
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-xs text-red-600 font-semibold">Nominal</div>
-                    <div className="text-lg font-black text-red-700">
+                    <div className="text-xs text-red-600 dark:text-red-400 font-semibold">Nominal</div>
+                    <div className="text-lg font-black text-red-700 dark:text-red-300">
                       {fmtRp(selectedWarga.totalNunggak)}
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-xs font-bold text-gray-600 mb-1.5">
+                  <div className="text-xs font-bold text-gray-600 dark:text-slate-300 mb-1.5">
                     Rincian Bulan Belum Bayar (s/d {NAMA_BULAN[bulanIni - 1]} {tahunIni}):
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {selectedWarga.bulanNunggak.map((ym) => (
                       <span
                         key={ym}
-                        className="px-2.5 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-bold"
+                        className="px-2.5 py-1 rounded-lg bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 text-xs font-bold"
                       >
                         {fmtYm(ym)}
                       </span>
@@ -845,7 +719,7 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
                   </div>
                 </div>
 {isAdmin && (
-                  <div className="pt-2 border-t border-gray-200 space-y-2.5">
+                  <div className="pt-2 border-t border-gray-200 dark:border-slate-800 space-y-2.5">
                     {!showFormCash ? (
                       <button
                         onClick={() => {
@@ -858,8 +732,8 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
                         💵 Bayar Cash
                       </button>
                     ) : (
-                      <div className="p-3 rounded-xl bg-orange-50 border border-orange-200 space-y-2.5">
-                        <div className="text-xs font-extrabold text-orange-800">
+                      <div className="p-3 rounded-xl bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-800 space-y-2.5">
+                        <div className="text-xs font-extrabold text-orange-800 dark:text-orange-300">
                           Pilih Bulan Bayar Cash:
                         </div>
 
@@ -875,7 +749,7 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
                                   aktif
                                     ? "bg-orange-500 text-white border-orange-600"
-                                    : "bg-white text-gray-700 border-gray-300"
+                                    : "bg-white dark:bg-slate-800 text-gray-700 dark:text-slate-200 border-gray-300 dark:border-slate-700"
                                 }`}
                               >
                                 {aktif ? "✓ " : ""}{fmtYm(ym)}
@@ -885,9 +759,9 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
                         </div>
 
                         {/* Total Nominal Otomatis */}
-                        <div className="text-xs font-bold text-gray-700 flex justify-between">
+                        <div className="text-xs font-bold text-gray-700 dark:text-slate-200 flex justify-between">
                           <span>Total ({bulanDipilih.length} bln):</span>
-                          <span className="text-orange-700 font-black">
+                          <span className="text-orange-700 dark:text-orange-400 font-black">
                             {fmtRp(bulanDipilih.length * iuran)}
                           </span>
                         </div>
@@ -898,7 +772,7 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
                           value={ketCash}
                           onChange={(e) => setKetCash(e.target.value)}
                           placeholder="Keterangan (misal: Titip Pak RT / Lunas Tunai)..."
-                          className="w-full px-3 py-2 rounded-lg border border-orange-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-orange-400"
+                          className="w-full px-3 py-2 rounded-lg border border-orange-300 dark:border-orange-700 text-xs bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-orange-400"
                         />
 
                         {/* Tombol Simpan & Batal */}
@@ -906,7 +780,7 @@ function AdminDenahBlok({ wargaOnly = [], pembayaranList = [], showToast, isAdmi
                           <button
                             type="button"
                             onClick={() => setShowFormCash(false)}
-                            className="flex-1 py-2 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs"
+                            className="flex-1 py-2 rounded-lg bg-gray-200 dark:bg-slate-700 hover:bg-gray-300 dark:hover:bg-slate-600 text-gray-700 dark:text-slate-200 font-bold text-xs"
                           >
                             Batal
                           </button>
@@ -947,6 +821,30 @@ export default function App() {
   const [impersonatedWarga, setImpersonatedWarga] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem("blok9_theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    try {
+      localStorage.setItem("blok9_theme", theme);
+    } catch {
+      // Abaikan jika storage dibatasi
+    }
+  }, [theme]);
+
+  const isDark = theme === "dark";
+  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
 
   const cocokPencarian = (item) => {
     if (!searchQuery.trim()) return true;
@@ -958,8 +856,14 @@ export default function App() {
   // Login State
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [passwordAutoFilled, setPasswordAutoFilled] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
+
+  const getAutoBsrPassword = (uname) => {
+    const clean = String(uname || "").trim().toLowerCase().replace(/\s+/g, "");
+    return /^bsr\d+$/.test(clean) ? clean : "";
+  };
 
   // Live Clock
   const [nowTime, setNowTime] = useState(new Date());
@@ -979,10 +883,58 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [previewImg, setPreviewImg] = useState(null);
   const [toast, setToast] = useState(null);
+  const [autoOpenQris, setAutoOpenQris] = useState(false);
+
+  // Static QRIS Merchant Base (Default: ARUNIKA CREATIVE NMID ID1024345947369)
+  const [staticQris, setStaticQris] = useState(() => {
+    try {
+      return localStorage.getItem(QRIS_STORAGE_KEY) || DEFAULT_STATIC_QRIS;
+    } catch {
+      return DEFAULT_STATIC_QRIS;
+    }
+  });
 
   const showToast = (msg, type = "success") => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const handleSaveStaticQris = async (rawQris) => {
+    const cleaned = String(rawQris || "").trim();
+    if (!cleaned) return;
+    setStaticQris(cleaned);
+    try {
+      localStorage.setItem(QRIS_STORAGE_KEY, cleaned);
+    } catch {
+      // ignore storage quota errors
+    }
+    try {
+      await setDoc(
+        doc(db, "pengaturan_sistem", "qris"),
+        { static_qris: cleaned, updated_at: serverTimestamp() },
+        { merge: true }
+      );
+    } catch {
+      // Tetap tersimpan lokal jika rules koleksi pengaturan_sistem dibatasi
+    }
+  };
+
+  const handleResetStaticQris = async () => {
+    setStaticQris(DEFAULT_STATIC_QRIS);
+    try {
+      localStorage.setItem(QRIS_STORAGE_KEY, DEFAULT_STATIC_QRIS);
+    } catch {
+      // ignore
+    }
+    try {
+      await setDoc(
+        doc(db, "pengaturan_sistem", "qris"),
+        { static_qris: DEFAULT_STATIC_QRIS, updated_at: serverTimestamp() },
+        { merge: true }
+      );
+    } catch {
+      // ignore
+    }
   };
 
   // Auth Listener
@@ -1044,8 +996,26 @@ export default function App() {
       setTataTertibList(data);
     });
 
+    const u6 = onSnapshot(
+      doc(db, "pengaturan_sistem", "qris"),
+      (snap) => {
+        if (snap.exists() && snap.data()?.static_qris) {
+          const remoteQris = String(snap.data().static_qris);
+          setStaticQris(remoteQris);
+          try {
+            localStorage.setItem(QRIS_STORAGE_KEY, remoteQris);
+          } catch {
+            // ignore
+          }
+        }
+      },
+      () => {
+        // Abaikan jika koleksi pengaturan_sistem belum diizinkan rules Firestore
+      }
+    );
+
     return () => {
-      u1(); u2(); u3(); u4(); u5();
+      u1(); u2(); u3(); u4(); u5(); u6();
     };
   }, [user]);
 
@@ -1085,10 +1055,13 @@ export default function App() {
     setLoginError("");
     setLoginBusy(true);
     try {
+      const cleanUsername = loginUsername.trim().toLowerCase().replace(/\s+/g, "");
+      const effectivePassword =
+        loginPassword.trim() || getAutoBsrPassword(cleanUsername);
       await signInWithEmailAndPassword(
         auth,
-        toFirebaseEmail(loginUsername),
-        toFirebasePassword(loginPassword)
+        toFirebaseEmail(cleanUsername),
+        toFirebasePassword(effectivePassword)
       );
     } catch {
       setLoginError("Username atau password salah.");
@@ -1111,7 +1084,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-950">
         <RefreshCw className="w-8 h-8 text-orange-500 animate-spin" />
       </div>
     );
@@ -1122,23 +1095,33 @@ export default function App() {
   // ==========================================
  if (!user || !userProfile) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-gray-100 p-8">
+      <div className="min-h-screen bg-gray-50 dark:bg-slate-950 flex items-center justify-center p-4 relative">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="fixed top-4 right-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 text-xs font-semibold shadow-xs hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
+          title={isDark ? "Ganti ke Day Mode" : "Ganti ke Night Mode"}
+        >
+          {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+          <span>{isDark ? "Day Mode" : "Night Mode"}</span>
+        </button>
+
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-lg border border-gray-100 dark:border-slate-800 p-8">
           <div className="text-center mb-6">
             <img
               src="/icon.svg"
               alt="Logo Blok 9 BSR"
               className="w-16 h-16 mx-auto mb-3 rounded-2xl object-contain"
             />
-            <h1 className="text-2xl font-bold text-gray-900">
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100">
               BLOK <span className="text-orange-500">9</span> BSR
             </h1>
-            <p className="text-sm text-gray-500 mt-1">
+            <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">
               Portal Warga & Sistem Pembayaran Kas
             </p>
           </div>
 {loginError && (
-            <div className="mb-4 p-3.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl space-y-2.5">
+            <div className="mb-4 p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm rounded-xl space-y-2.5">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{loginError}</span>
@@ -1161,7 +1144,7 @@ export default function App() {
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">
                 Username
               </label>
               <input
@@ -1169,22 +1152,41 @@ export default function App() {
                 required
                 placeholder="Contoh: bsr1 atau admin"
                 value={loginUsername}
-                onChange={(e) => setLoginUsername(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:ring-2 focus:ring-orange-500 outline-none"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLoginUsername(val);
+                  const autoPass = getAutoBsrPassword(val);
+                  if (autoPass) {
+                    setLoginPassword(autoPass);
+                    setPasswordAutoFilled(true);
+                  } else if (passwordAutoFilled) {
+                    setLoginPassword("");
+                    setPasswordAutoFilled(false);
+                  }
+                }}
+                className="w-full px-4 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-orange-500 outline-none"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">
                 Password
               </label>
               <input
                 type="password"
-                required
+                required={!getAutoBsrPassword(loginUsername)}
                 placeholder="Masukkan password"
                 value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:ring-2 focus:ring-orange-500 outline-none"
+                onChange={(e) => {
+                  setLoginPassword(e.target.value);
+                  setPasswordAutoFilled(false);
+                }}
+                className="w-full px-4 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-orange-500 outline-none"
               />
+              {passwordAutoFilled && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1">
+                  Password otomatis terisi sesuai username ({loginPassword}). Langsung klik Masuk atau ubah jika pernah ganti password.
+                </p>
+              )}
             </div>
             <button
               type="submit"
@@ -1209,8 +1211,9 @@ const activeProfile = impersonatedWarga || userProfile;
     { id: "laporan", label: "Laporan Tagihan", icon: FileText },
     { id: "warga", label: "Data Warga", icon: Users },
     { id: "nunggak", label: "Warga Nunggak", icon: AlertTriangle },
-    { id: "denah", label: "Denah Blok", icon: Users },
+    { id: "denah", label: "Denah Blok", icon: MapIcon },
     { id: "setor", label: "Setor Kas", icon: ArrowUpCircle },
+    { id: "qris", label: "QRIS Dinamis", icon: QrCode },
     { id: "pengumuman", label: "Pengumuman", icon: Bell },
     { id: "tatib", label: "Tata Tertib", icon: BookOpen },
   ];
@@ -1220,7 +1223,7 @@ const activeProfile = impersonatedWarga || userProfile;
     { id: "bayar", label: "Bayar Tagihan", icon: CreditCard },
     { id: "pengumuman", label: "Pengumuman", icon: Bell },
     { id: "tatib", label: "Tata Tertib", icon: BookOpen },
-    { id: "denah", label: "Denah Blok", icon: Users },
+    { id: "denah", label: "Denah Blok", icon: MapIcon },
     { id: "pengaturan", label: "Pengaturan", icon: Settings },
   ];
 
@@ -1228,7 +1231,7 @@ const activeProfile = impersonatedWarga || userProfile;
   const currentMenuObj = menus.find((m) => m.id === activeTab) || menus[0];
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-800 flex pb-20 md:pb-0">
+    <div className="min-h-screen bg-gray-50 dark:bg-slate-950 text-gray-800 dark:text-slate-100 flex pb-20 md:pb-0 transition-colors">
       {/* Toast */}
       {toast && (
         <div
@@ -1247,7 +1250,7 @@ const activeProfile = impersonatedWarga || userProfile;
           onClick={() => setPreviewImg(null)}
         >
           <div
-            className="bg-white rounded-2xl p-3 max-w-lg w-full"
+            className="bg-white dark:bg-slate-900 rounded-2xl p-3 max-w-lg w-full border border-transparent dark:border-slate-800"
             onClick={(e) => e.stopPropagation()}
           >
             <img
@@ -1257,7 +1260,7 @@ const activeProfile = impersonatedWarga || userProfile;
             />
             <button
               onClick={() => setPreviewImg(null)}
-              className="mt-3 w-full py-2.5 bg-gray-900 text-white rounded-xl text-sm font-semibold"
+              className="mt-3 w-full py-2.5 bg-gray-900 dark:bg-slate-700 text-white rounded-xl text-sm font-semibold"
             >
               Tutup
             </button>
@@ -1275,7 +1278,7 @@ const activeProfile = impersonatedWarga || userProfile;
 
       {/* SIDEBAR RESPONSIF (HP/TABLET DRAWER & DESKTOP) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 lg:sticky lg:top-0 flex flex-col w-64 bg-white border-r border-gray-200 h-screen shrink-0 transform transition-transform duration-200 ease-in-out ${
+        className={`fixed inset-y-0 left-0 z-50 lg:sticky lg:top-0 flex flex-col w-64 bg-white dark:bg-slate-900 border-r border-gray-200 dark:border-slate-800 h-screen shrink-0 transform transition-transform duration-200 ease-in-out ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
@@ -1287,10 +1290,10 @@ const activeProfile = impersonatedWarga || userProfile;
               className="w-9 h-9 rounded-xl object-contain shrink-0"
             />
             <div>
-              <h1 className="font-extrabold text-gray-900 leading-none text-lg">
+              <h1 className="font-extrabold text-gray-900 dark:text-slate-100 leading-none text-lg">
                 BLOK <span className="text-orange-500">9</span>
               </h1>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <p className="text-xs text-gray-400 dark:text-slate-400 mt-0.5">
                 {isAdmin ? "Admin Panel" : "Portal Warga"}
               </p>
             </div>
@@ -1298,7 +1301,7 @@ const activeProfile = impersonatedWarga || userProfile;
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
+            className="lg:hidden p-1.5 rounded-lg text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-800"
             aria-label="Tutup Menu"
           >
             <X className="w-5 h-5" />
@@ -1312,11 +1315,14 @@ const activeProfile = impersonatedWarga || userProfile;
             return (
               <button
                 key={m.id}
-                onClick={() => setActiveTab(m.id)}
+                onClick={() => {
+                  setActiveTab(m.id);
+                  setMobileMenuOpen(false);
+                }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
                   active
-                    ? "bg-orange-50 text-orange-600 font-semibold"
-                    : "text-gray-600 hover:bg-gray-50"
+                    ? "bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold"
+                    : "text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800"
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -1358,38 +1364,47 @@ const activeProfile = impersonatedWarga || userProfile;
           </div>
         )}
 
-        <header className="bg-white border-b border-gray-200 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-2 sticky top-0 z-30">
+        <header className="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-2 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-xl text-gray-700 hover:bg-gray-100 shrink-0"
+              className="lg:hidden p-2 -ml-2 rounded-xl text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 shrink-0"
               aria-label="Buka Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h2 className="text-base sm:text-lg font-bold text-gray-900 truncate">
+            <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-slate-100 truncate">
               {currentMenuObj.label}
             </h2>
           </div>
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 border border-gray-200 dark:border-slate-700 text-xs font-semibold hover:bg-gray-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+              title={isDark ? "Ganti ke Day Mode" : "Ganti ke Night Mode"}
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+              <span className="hidden sm:inline">{isDark ? "Day Mode" : "Night Mode"}</span>
+            </button>
             <a
               href={`https://wa.me/${CONFIG.waBantuan}?text=Halo%20Admin%20BLOK%209%20BSR,%20saya%20butuh%20bantuan%20terkait%20portal.`}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
             >
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">Bantuan</span>
             </a>
             <button
               onClick={handleLogout}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 text-red-600 border border-red-200 text-xs font-semibold hover:bg-red-100"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-800 text-xs font-semibold hover:bg-red-100 dark:hover:bg-red-900/50"
             >
               <LogOut className="w-4 h-4" />
               <span className="hidden sm:inline">Keluar</span>
             </button>
-            <div className="w-9 h-9 rounded-full bg-orange-100 text-orange-600 font-bold text-sm flex items-center justify-center">
+            <div className="w-9 h-9 rounded-full bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400 font-bold text-sm flex items-center justify-center">
               {(activeProfile.nama || "U").charAt(0).toUpperCase()}
             </div>
           </div>
@@ -1437,6 +1452,7 @@ const activeProfile = impersonatedWarga || userProfile;
                 pembayaranList={pembayaranList}
                 showToast={showToast}
                 isAdmin={true}
+                isDark={isDark}
               />
             )}
               {activeTab === "nunggak" && (
@@ -1449,6 +1465,19 @@ const activeProfile = impersonatedWarga || userProfile;
                 <AdminSetorKas
                   setorKasList={setorKasList}
                   saldoSummary={saldoSummary}
+                  showToast={showToast}
+                />
+              )}
+              {activeTab === "qris" && (
+                <AdminQrisDinamis
+                  staticQris={staticQris}
+                  onSaveStaticQris={handleSaveStaticQris}
+                  onResetStaticQris={handleResetStaticQris}
+                  wargaOnly={wargaOnly}
+                  pembayaranList={pembayaranList}
+                  wajibMonths={getBulanWajibTahunIni()}
+                  iuranPerBulan={CONFIG.iuranPerBulan}
+                  setPreviewImg={setPreviewImg}
                   showToast={showToast}
                 />
               )}
@@ -1471,19 +1500,26 @@ const activeProfile = impersonatedWarga || userProfile;
             <>
               {activeTab === "dashboard" && (
               <WargaBeranda
-                userProfile={userProfile}
+                userProfile={activeProfile}
                 clockLabel={clockLabel}
                 pembayaranList={pembayaranList}
                 setorKasList={setorKasList}
                 setActiveTab={setActiveTab}
+                onQuickPayQris={() => {
+                  setAutoOpenQris(true);
+                  setActiveTab("bayar");
+                }}
               />
             )}
               {activeTab === "bayar" && (
                 <WargaBayarTagihan
-                  userProfile={userProfile}
+                  userProfile={activeProfile}
                   pembayaranList={pembayaranList}
                   setPreviewImg={setPreviewImg}
                   showToast={showToast}
+                  staticQris={staticQris}
+                  autoOpenQris={autoOpenQris}
+                  onAutoQrisHandled={() => setAutoOpenQris(false)}
                 />
               )}
               {activeTab === "denah" && (
@@ -1491,6 +1527,7 @@ const activeProfile = impersonatedWarga || userProfile;
               wargaOnly={wargaOnly}
               pembayaranList={pembayaranList}
               isAdmin={false}
+              isDark={isDark}
             />
           )}
               {activeTab === "pengumuman" && (
@@ -1501,7 +1538,9 @@ const activeProfile = impersonatedWarga || userProfile;
               )}
               {activeTab === "pengaturan" && (
                 <WargaPengaturan
-                  userProfile={userProfile}
+                  userProfile={activeProfile}
+                  theme={theme}
+                  setTheme={setTheme}
                   showToast={showToast}
                 />
               )}
@@ -1511,7 +1550,7 @@ const activeProfile = impersonatedWarga || userProfile;
       </div>
 
      {/* BOTTOM NAV MOBILE */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-gray-200 flex justify-around py-2 z-30 overflow-x-auto">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-slate-900 border-t border-gray-200 dark:border-slate-800 flex justify-around py-2 z-30 overflow-x-auto">
         {menus.slice(0, 5).map((m) => {
           const Icon = m.icon;
           const active = activeTab === m.id;
@@ -1523,7 +1562,7 @@ const activeProfile = impersonatedWarga || userProfile;
                 setMobileMenuOpen(false);
               }}
               className={`relative flex flex-col items-center px-2 py-1 text-[10px] font-medium shrink-0 ${
-                active ? "text-orange-600" : "text-gray-500"
+                active ? "text-orange-600 dark:text-orange-400" : "text-gray-500 dark:text-slate-400"
               }`}
             >
               <Icon className="w-5 h-5 mb-0.5" />
@@ -1550,26 +1589,41 @@ function WargaBeranda({
   pembayaranList,
   setorKasList,
   setActiveTab,
+  onQuickPayQris,
 }) {
   const myTrx = pembayaranList.filter((p) => p.warga_uid === userProfile.uid);
-  const bulanLunasSet = new Set(
-    myTrx
-      .filter((p) => p.status === "Lunas")
-      .flatMap((p) => p.bulan_dibayar || [])
-  );
   const wajib = getBulanWajibTahunIni();
-  const nunggakCount = wajib.filter((b) => !bulanLunasSet.has(b)).length;
+  const sisaBill = computeRemainingBill(
+    wajib,
+    pembayaranList,
+    userProfile.uid,
+    CONFIG.iuranPerBulan
+  );
+  const nunggakCount = sisaBill.totalBelumLunas.length;
 
   return (
     <div className="space-y-5">
       {nunggakCount > 0 && (
-        <div className="bg-red-600 text-white px-4 py-3 rounded-xl flex items-center gap-3 text-sm font-medium shadow-sm">
-          <AlertCircle className="w-5 h-5 shrink-0" />
-          <span>
-            Anda memiliki {nunggakCount} bulan tunggakan (hingga bulan ini). Mohon
-            segera melakukan pembayaran iuran Paguyuban & BLOK 9 demi kelancaran
-            operasional lingkungan kita.
-          </span>
+        <div className="bg-red-600 text-white px-4 py-3.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm font-medium shadow-sm">
+          <div className="flex items-start sm:items-center gap-3">
+            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              Anda memiliki <b>{nunggakCount} bulan</b> tunggakan (hingga bulan ini)
+              {sisaBill.nominalSisaTagihan > 0
+                ? ` dengan sisa tagihan ${formatRupiah(sisaBill.nominalSisaTagihan)}.`
+                : " (sebagian sedang menunggu verifikasi)."}
+            </span>
+          </div>
+          {sisaBill.nominalSisaTagihan > 0 && (
+            <button
+              type="button"
+              onClick={onQuickPayQris}
+              className="px-4 py-2 rounded-xl bg-white text-red-700 hover:bg-red-50 font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 shadow-xs transition"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>Bayar QRIS Otomatis</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -1596,47 +1650,78 @@ function WargaBeranda({
 
       {/* 2 Kartu Bawah */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 flex flex-col justify-between">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-6 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-2 text-gray-800 font-bold mb-4">
+            <div className="flex items-center gap-2 text-gray-800 dark:text-slate-100 font-bold mb-4">
               <AlertCircle className="w-5 h-5 text-orange-500" />
               <span>Status Tagihan</span>
             </div>
-            <p className="text-sm text-gray-500">Tunggakan (Hingga Bulan Ini)</p>
-            <p className="text-4xl font-extrabold text-gray-900 mt-1">
+            <p className="text-sm text-gray-500 dark:text-slate-400">Tunggakan (Hingga Bulan Ini)</p>
+            <p className="text-4xl font-extrabold text-gray-900 dark:text-slate-100 mt-1">
               {nunggakCount}{" "}
-              <span className="text-base font-normal text-gray-500">Bulan</span>
+              <span className="text-base font-normal text-gray-500 dark:text-slate-400">Bulan</span>
             </p>
+            {sisaBill.nominalSisaTagihan > 0 ? (
+              <div className="mt-3 p-3 rounded-xl bg-orange-50 dark:bg-orange-500/10 border border-orange-200 dark:border-orange-500/30 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-orange-700 dark:text-orange-300">
+                  Sisa Tagihan ({sisaBill.jumlahBulan} Bln)
+                </span>
+                <span className="text-base font-extrabold text-orange-600 dark:text-orange-400">
+                  {formatRupiah(sisaBill.nominalSisaTagihan)}
+                </span>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                {sisaBill.bulanMenunggu.length > 0
+                  ? `${sisaBill.bulanMenunggu.length} bulan sedang menunggu verifikasi Admin.`
+                  : "Semua iuran hingga bulan ini sudah lunas."}
+              </p>
+            )}
           </div>
-          <button
-            onClick={() => setActiveTab("bayar")}
-            className="mt-6 w-full py-3 bg-orange-50 hover:bg-orange-100 text-orange-600 font-bold rounded-xl text-sm transition"
-          >
-            Bayar Sekarang →
-          </button>
+          <div className="mt-6 space-y-2.5">
+            {sisaBill.nominalSisaTagihan > 0 && (
+              <button
+                type="button"
+                onClick={onQuickPayQris}
+                className="w-full py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl text-sm shadow-sm transition flex items-center justify-center gap-2"
+              >
+                <QrCode className="w-4 h-4" />
+                <span>
+                  Bayar Sisa Tagihan via QRIS ({formatRupiah(sisaBill.nominalSisaTagihan)})
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveTab("bayar")}
+              className="w-full py-3 bg-orange-50 dark:bg-orange-500/15 hover:bg-orange-100 dark:hover:bg-orange-500/25 text-orange-600 dark:text-orange-400 font-bold rounded-xl text-sm transition"
+            >
+              Pilih Bulan Tagihan →
+            </button>
+          </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200 p-6">
-          <div className="flex items-center gap-2 text-gray-800 font-bold mb-4">
-            <Clock className="w-5 h-5 text-blue-600" />
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-6">
+          <div className="flex items-center gap-2 text-gray-800 dark:text-slate-100 font-bold mb-4">
+            <Clock className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             <span>Riwayat Pembayaran Anda</span>
           </div>
           {myTrx.length === 0 ? (
-            <p className="text-sm text-gray-400 py-6 text-center">
+            <p className="text-sm text-gray-400 dark:text-slate-500 py-6 text-center">
               Belum ada riwayat pembayaran.
             </p>
           ) : (
-            <div className="divide-y divide-gray-100 max-h-64 overflow-y-auto">
+            <div className="divide-y divide-gray-100 dark:divide-slate-800 max-h-64 overflow-y-auto">
               {myTrx.slice(0, 6).map((t) => (
                 <div
                   key={t.id}
                   className="py-3 flex items-center justify-between gap-2"
                 >
                   <div>
-                    <p className="font-bold text-sm text-gray-900">
+                    <p className="font-bold text-sm text-gray-900 dark:text-slate-100">
                       {(t.bulan_dibayar || []).map(formatBulanLabel).join(", ")}
                     </p>
-                    <p className="text-xs text-gray-400">
+                    <p className="text-xs text-gray-400 dark:text-slate-400">
                       {formatTanggalIndo(t.waktu)} • {t.metode_pembayaran}
                     </p>
                   </div>
@@ -1644,15 +1729,15 @@ function WargaBeranda({
                     <span
                       className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
                         t.status === "Lunas"
-                          ? "bg-emerald-100 text-emerald-700"
+                          ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
                           : t.status === "Ditolak"
-                          ? "bg-red-100 text-red-700"
-                          : "bg-amber-100 text-amber-700"
+                          ? "bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300"
+                          : "bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300"
                       }`}
                     >
                       {t.status}
                     </span>
-                    <p className="text-sm font-bold text-gray-900 mt-0.5">
+                    <p className="text-sm font-bold text-gray-900 dark:text-slate-100 mt-0.5">
                       {formatRupiah(t.nominal)}
                     </p>
                   </div>
@@ -1663,26 +1748,26 @@ function WargaBeranda({
         </div>
       </div>
 {/* Riwayat Setoran ke Pengurus */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-gray-900 font-bold">
-              <ArrowUpCircle className="w-5 h-5 text-blue-600" />
+            <div className="flex items-center gap-2 text-gray-900 dark:text-slate-100 font-bold">
+              <ArrowUpCircle className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               <span>Riwayat Setoran ke Pengurus</span>
             </div>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
               Uang iuran yang telah disetorkan oleh RT ke Bendahara Utama
               Paguyuban / Blok.
             </p>
           </div>
-          <span className="px-3 py-1 rounded-lg bg-gray-100 text-gray-600 text-xs font-semibold shrink-0">
+          <span className="px-3 py-1 rounded-lg bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 text-xs font-semibold shrink-0">
             Transparansi
           </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-gray-50 text-xs text-gray-500 uppercase border-y border-gray-200">
+            <thead className="bg-gray-50 dark:bg-slate-800/70 text-xs text-gray-500 dark:text-slate-400 uppercase border-y border-gray-200 dark:border-slate-800">
               <tr>
                 <th className="px-4 py-3">Tanggal</th>
                 <th className="px-4 py-3">Jenis Kas</th>
@@ -1691,13 +1776,13 @@ function WargaBeranda({
                 <th className="px-4 py-3 text-center">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
               {setorKasList.filter((s) => s.tipe === "Pengeluaran").length ===
               0 ? (
                 <tr>
                   <td
                     colSpan={5}
-                    className="px-4 py-6 text-center text-gray-400 text-xs"
+                    className="px-4 py-6 text-center text-gray-400 dark:text-slate-500 text-xs"
                   >
                     Belum ada riwayat setoran ke pengurus.
                   </td>
@@ -1706,23 +1791,23 @@ function WargaBeranda({
                 setorKasList
                   .filter((s) => s.tipe === "Pengeluaran")
                   .map((s) => (
-                    <tr key={s.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-3.5 text-gray-600 whitespace-nowrap">
+                    <tr key={s.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50">
+                      <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300 whitespace-nowrap">
                         {formatTanggalIndo(s.tanggal)}
                       </td>
-                      <td className="px-4 py-3.5 font-bold text-gray-900 whitespace-nowrap">
+                      <td className="px-4 py-3.5 font-bold text-gray-900 dark:text-slate-100 whitespace-nowrap">
                         {s.jenis_kas === "paguyuban"
                           ? "Kas Paguyuban BSR"
                           : "Kas BLOK 9"}
                       </td>
-                      <td className="px-4 py-3.5 text-gray-600">
+                      <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300">
                         {s.keterangan}
                       </td>
-                      <td className="px-4 py-3.5 text-right font-extrabold text-gray-900 whitespace-nowrap">
+                      <td className="px-4 py-3.5 text-right font-extrabold text-gray-900 dark:text-slate-100 whitespace-nowrap">
                         {Number(s.nominal || 0).toLocaleString("id-ID")}
                       </td>
                       <td className="px-4 py-3.5 text-center">
-                        <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-600 border border-blue-200 text-[11px] font-bold">
+                        <span className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-bold">
                           DISETOR
                         </span>
                       </td>
@@ -1746,15 +1831,12 @@ function WargaBayarTagihan({
   pembayaranList,
   setPreviewImg,
   showToast,
+  staticQris,
+  autoOpenQris = false,
+  onAutoQrisHandled,
 }) {
   const tahunSekarang = new Date().getFullYear();
   const [tahun, setTahun] = useState(tahunSekarang);
-  const [selectedMonths, setSelectedMonths] = useState([]);
-  const [showModal, setShowModal] = useState(false);
-  const [metode, setMetode] = useState("");
-  const [buktiBase64, setBuktiBase64] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState("");
 
   const myTrx = pembayaranList.filter((p) => p.warga_uid === userProfile.uid);
 
@@ -1768,8 +1850,44 @@ function WargaBayarTagihan({
     return null;
   };
 
-  const wajib = getBulanWajibTahunIni();
-  const nunggakCount = wajib.filter((b) => getMonthStatus(b) !== "LUNAS").length;
+  const wajib = useMemo(() => getBulanWajibTahunIni(), []);
+  const sisaBill = useMemo(
+    () =>
+      computeRemainingBill(
+        wajib,
+        pembayaranList,
+        userProfile.uid,
+        CONFIG.iuranPerBulan
+      ),
+    [wajib, pembayaranList, userProfile.uid]
+  );
+  const nunggakCount = sisaBill.totalBelumLunas.length;
+
+  const shouldAutoOpen = Boolean(autoOpenQris && sisaBill.bulanTunggakan.length > 0);
+  const [selectedMonths, setSelectedMonths] = useState(() =>
+    shouldAutoOpen ? [...sisaBill.bulanTunggakan].sort() : []
+  );
+  const [showModal, setShowModal] = useState(() => shouldAutoOpen);
+  const [metode, setMetode] = useState(() => (shouldAutoOpen ? "QRIS" : ""));
+  const [buktiBase64, setBuktiBase64] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState("");
+
+  const handleBayarSisaTagihanQris = () => {
+    if (sisaBill.bulanTunggakan.length === 0) {
+      showToast("Tidak ada sisa tagihan tunggakan saat ini.", "error");
+      return;
+    }
+    setSelectedMonths([...sisaBill.bulanTunggakan].sort());
+    setMetode("QRIS");
+    setShowModal(true);
+  };
+
+  useEffect(() => {
+    if (autoOpenQris) {
+      onAutoQrisHandled?.();
+    }
+  }, [autoOpenQris, onAutoQrisHandled]);
 
   const toggleMonth = (ym) => {
     if (getMonthStatus(ym)) return;
@@ -1855,46 +1973,65 @@ function WargaBayarTagihan({
   };
 
   const metodeOptions = [
-    { id: "Tunai", label: "Uang Tunai", icon: Wallet, color: "text-gray-600" },
-    { id: "QRIS", label: "QRIS", icon: QrCode, color: "text-gray-700" },
-    { id: "BCA", label: "Trf. BCA", icon: CreditCard, color: "text-blue-600" },
-    { id: "BRI", label: "Trf. BRI", icon: CreditCard, color: "text-blue-800" },
+    { id: "Tunai", label: "Uang Tunai", icon: Wallet, color: "text-gray-600 dark:text-slate-300" },
+    { id: "QRIS", label: "QRIS", icon: QrCode, color: "text-gray-700 dark:text-slate-200" },
+    { id: "BCA", label: "Trf. BCA", icon: CreditCard, color: "text-blue-600 dark:text-blue-400" },
+    { id: "BRI", label: "Trf. BRI", icon: CreditCard, color: "text-blue-800 dark:text-blue-300" },
   ];
 
   return (
     <div className="space-y-5 pb-28">
       {nunggakCount > 0 && (
-        <div className="bg-red-600 text-white p-5 rounded-2xl shadow-sm">
-          <div className="flex items-center gap-2 font-bold">
-            <AlertCircle className="w-5 h-5" /> Pengingat Tunggakan
+        <div className="bg-red-600 text-white p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 font-bold">
+              <AlertCircle className="w-5 h-5" /> Pengingat Tunggakan
+            </div>
+            <p className="text-sm text-red-50 mt-1">
+              Anda memiliki <b>{nunggakCount} bulan</b> tunggakan iuran (terhitung
+              hingga bulan ini)
+              {sisaBill.nominalSisaTagihan > 0
+                ? ` dengan sisa tagihan ${formatRupiah(sisaBill.nominalSisaTagihan)}.`
+                : "."}{" "}
+              {sisaBill.nominalSisaTagihan > 0
+                ? "Bayar langsung via QRIS Otomatis dengan nominal tepat, atau pilih bulan di bawah ini."
+                : "Sebagian pembayaran sedang menunggu verifikasi Admin."}
+            </p>
           </div>
-          <p className="text-sm text-red-50 mt-1">
-            Anda memiliki <b>{nunggakCount} bulan</b> tunggakan iuran (terhitung
-            hingga bulan ini). Silakan klik bulan yang belum dilunasi pada daftar
-            di bawah ini untuk melakukan pembayaran.
-          </p>
+          {sisaBill.nominalSisaTagihan > 0 && (
+            <button
+              type="button"
+              onClick={handleBayarSisaTagihanQris}
+              className="px-4 py-2.5 rounded-xl bg-white text-red-700 hover:bg-red-50 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shrink-0 shadow-sm transition"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>
+                Bayar Sisa via QRIS ({formatRupiah(sisaBill.nominalSisaTagihan)})
+              </span>
+            </button>
+          )}
         </div>
       )}
 
       {/* Pilih Bulan Tagihan */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-5">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-6 space-y-5">
         <div>
-          <h3 className="text-lg font-bold text-gray-900">Pilih Bulan Tagihan</h3>
-          <p className="text-sm text-gray-500">
-            Klik pada bulan yang ingin dibayarkan. Anda dapat memilih lebih dari
-            satu bulan lintas tahun.
+          <h3 className="text-lg font-bold text-gray-900 dark:text-slate-100">Pilih Bulan Tagihan</h3>
+          <p className="text-sm text-gray-500 dark:text-slate-400">
+            Klik pada bulan yang ingin dibayarkan. Jika memilih metode <b>QRIS</b>,
+            nominal tagihan otomatis terisi sesuai total pilihan Anda.
           </p>
         </div>
 
-        <div className="bg-gray-50 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-gray-50 dark:bg-slate-800/70 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="text-sm font-semibold text-gray-700">
+            <span className="text-sm font-semibold text-gray-700 dark:text-slate-200">
               Tahun Tagihan:
             </span>
             <select
               value={tahun}
               onChange={(e) => setTahun(Number(e.target.value))}
-              className="px-3 py-1.5 bg-white border border-gray-300 rounded-lg text-sm font-semibold"
+              className="px-3 py-1.5 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border border-gray-300 dark:border-slate-700 rounded-lg text-sm font-semibold"
             >
               {[
                 tahunSekarang,
@@ -1909,21 +2046,36 @@ function WargaBayarTagihan({
             </select>
           </div>
 
-          {availableMonthsInYear.length > 0 && (
-            <button
-              type="button"
-              onClick={handleToggleSelectAll}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${
-                isAllSelectedInYear
-                  ? "bg-orange-500 text-white border-orange-500"
-                  : "bg-white text-orange-600 border-orange-300 hover:bg-orange-50"
-              }`}
-            >
-              {isAllSelectedInYear
-                ? `Batal Pilih Semua (${tahun})`
-                : `Pilih Semua Bulan (${availableMonthsInYear.length})`}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {sisaBill.nominalSisaTagihan > 0 && (
+              <button
+                type="button"
+                onClick={handleBayarSisaTagihanQris}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-orange-500 hover:bg-orange-600 text-white transition flex items-center gap-1.5 shadow-xs"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>
+                  QRIS Sisa Tagihan ({sisaBill.jumlahBulan} Bln ·{" "}
+                  {formatRupiah(sisaBill.nominalSisaTagihan)})
+                </span>
+              </button>
+            )}
+            {availableMonthsInYear.length > 0 && (
+              <button
+                type="button"
+                onClick={handleToggleSelectAll}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                  isAllSelectedInYear
+                    ? "bg-orange-500 text-white border-orange-500"
+                    : "bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 border-orange-300 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-500/15"
+                }`}
+              >
+                {isAllSelectedInYear
+                  ? `Batal Pilih Semua (${tahun})`
+                  : `Pilih Semua Bulan (${availableMonthsInYear.length})`}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1941,22 +2093,22 @@ function WargaBayarTagihan({
                 onClick={() => toggleMonth(ym)}
                 className={`relative p-4 rounded-xl border text-left transition ${
                   st === "LUNAS"
-                    ? "bg-gray-50 border-gray-200 cursor-not-allowed opacity-75"
+                    ? "bg-gray-50 dark:bg-slate-800/50 border-gray-200 dark:border-slate-800 cursor-not-allowed opacity-75"
                     : st === "PROSES"
-                    ? "bg-amber-50 border-amber-200 cursor-not-allowed"
+                    ? "bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 cursor-not-allowed"
                     : selected
-                    ? "bg-orange-50/70 border-gray-900 ring-1 ring-gray-900"
-                    : "bg-white border-gray-200 hover:border-orange-400"
+                    ? "bg-orange-50/70 dark:bg-orange-500/15 border-gray-900 dark:border-orange-500 ring-1 ring-gray-900 dark:ring-orange-500"
+                    : "bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-800 hover:border-orange-400 dark:hover:border-orange-500"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <p
                     className={`font-bold text-sm ${
                       locked
-                        ? "text-gray-400"
+                        ? "text-gray-400 dark:text-slate-500"
                         : selected
-                        ? "text-orange-600"
-                        : "text-gray-900"
+                        ? "text-orange-600 dark:text-orange-400"
+                        : "text-gray-900 dark:text-slate-100"
                     }`}
                   >
                     {nama}
@@ -1967,17 +2119,17 @@ function WargaBayarTagihan({
                 </div>
 
                 {st === "LUNAS" ? (
-                  <span className="inline-block mt-2 px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                  <span className="inline-block mt-2 px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
                     LUNAS
                   </span>
                 ) : st === "PROSES" ? (
-                  <span className="inline-block mt-2 px-2 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold">
+                  <span className="inline-block mt-2 px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
                     VERIFIKASI
                   </span>
                 ) : (
                   <p
                     className={`text-xs mt-1.5 ${
-                      selected ? "text-orange-600 font-semibold" : "text-gray-500"
+                      selected ? "text-orange-600 dark:text-orange-400 font-semibold" : "text-gray-500 dark:text-slate-400"
                     }`}
                   >
                     {formatRupiah(CONFIG.iuranPerBulan)}
@@ -1992,7 +2144,7 @@ function WargaBayarTagihan({
       {/* FLOATING BAR HITAM (MUNCUL SAAT ADA BULAN DIPILIH) */}
       {jmlBulan > 0 && (
         <div className="fixed bottom-16 md:bottom-6 left-4 right-4 md:left-72 md:right-8 z-30 max-w-5xl mx-auto">
-          <div className="bg-slate-900 text-white rounded-2xl px-6 py-4 shadow-2xl flex items-center justify-between gap-4">
+          <div className="bg-slate-900 dark:bg-slate-800 border border-transparent dark:border-slate-700 text-white rounded-2xl px-6 py-4 shadow-2xl flex items-center justify-between gap-4">
             <div>
               <p className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                 {jmlBulan} BULAN TERPILIH
@@ -2019,18 +2171,18 @@ function WargaBayarTagihan({
           onClick={() => setShowModal(false)}
         >
           <div
-            className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl"
+            className="bg-white dark:bg-slate-900 border border-transparent dark:border-slate-800 rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header Modal */}
-            <div className="bg-orange-50/70 px-6 py-4 flex items-center justify-between border-b border-orange-100 sticky top-0">
-              <h3 className="font-bold text-gray-900 text-lg">
+            <div className="bg-orange-50 dark:bg-slate-800 px-6 py-4 flex items-center justify-between border-b border-orange-100 dark:border-slate-700 sticky top-0 z-20">
+              <h3 className="font-bold text-gray-900 dark:text-slate-100 text-lg">
                 Detail Pembayaran
               </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="w-8 h-8 rounded-full bg-white text-gray-500 hover:text-gray-800 flex items-center justify-center font-bold shadow-xs"
+                className="w-8 h-8 rounded-full bg-white dark:bg-slate-700 text-gray-500 dark:text-slate-200 hover:text-gray-800 dark:hover:text-white flex items-center justify-center font-bold shadow-xs"
               >
                 ✕
               </button>
@@ -2038,31 +2190,31 @@ function WargaBayarTagihan({
 
             <div className="p-6 space-y-5">
               {/* Box Rincian Peruntukan */}
-              <div className="border border-gray-200 rounded-2xl p-4 space-y-2.5 text-sm">
-                <p className="font-bold text-gray-800">
+              <div className="border border-gray-200 dark:border-slate-800 rounded-2xl p-4 space-y-2.5 text-sm">
+                <p className="font-bold text-gray-800 dark:text-slate-100">
                   Rincian peruntukan ({jmlBulan} bulan)
                 </p>
-                <div className="flex justify-between text-gray-600">
+                <div className="flex justify-between text-gray-600 dark:text-slate-300">
                   <span>
                     Kas Paguyuban BSR{" "}
-                    <span className="text-gray-400">(20k x {jmlBulan})</span>
+                    <span className="text-gray-400 dark:text-slate-500">(20k x {jmlBulan})</span>
                   </span>
-                  <span className="font-semibold text-gray-900">
+                  <span className="font-semibold text-gray-900 dark:text-slate-100">
                     {formatRupiah(totalPaguyuban)}
                   </span>
                 </div>
-                <div className="flex justify-between text-gray-600">
+                <div className="flex justify-between text-gray-600 dark:text-slate-300">
                   <span>
                     Kas BLOK 9{" "}
-                    <span className="text-gray-400">(5k x {jmlBulan})</span>
+                    <span className="text-gray-400 dark:text-slate-500">(5k x {jmlBulan})</span>
                   </span>
-                  <span className="font-semibold text-gray-900">
+                  <span className="font-semibold text-gray-900 dark:text-slate-100">
                     {formatRupiah(totalBlok9)}
                   </span>
                 </div>
-                <div className="pt-2.5 border-t border-gray-100 flex justify-between items-center">
-                  <span className="font-bold text-gray-900">Total Tagihan</span>
-                  <span className="text-lg font-extrabold text-orange-600">
+                <div className="pt-2.5 border-t border-gray-100 dark:border-slate-800 flex justify-between items-center">
+                  <span className="font-bold text-gray-900 dark:text-slate-100">Total Tagihan</span>
+                  <span className="text-lg font-extrabold text-orange-600 dark:text-orange-400">
                     {formatRupiah(totalBayar)}
                   </span>
                 </div>
@@ -2070,7 +2222,7 @@ function WargaBayarTagihan({
 
               {/* Pilih Metode Pembayaran (Grid 2x2) */}
               <div>
-                <p className="text-sm font-bold text-gray-800 mb-3">
+                <p className="text-sm font-bold text-gray-800 dark:text-slate-100 mb-3">
                   Pilih Metode Pembayaran
                 </p>
                 <div className="grid grid-cols-2 gap-3">
@@ -2084,12 +2236,12 @@ function WargaBayarTagihan({
                         onClick={() => setMetode(m.id)}
                         className={`p-4 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition ${
                           active
-                            ? "border-orange-500 bg-orange-50 ring-2 ring-orange-200"
-                            : "border-gray-200 bg-white hover:border-gray-300"
+                            ? "border-orange-500 bg-orange-50 dark:bg-orange-500/15 ring-2 ring-orange-200 dark:ring-orange-500/40"
+                            : "border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-gray-300 dark:hover:border-slate-600"
                         }`}
                       >
                         <Icon className={`w-5 h-5 ${m.color}`} />
-                        <span className="text-xs font-semibold text-gray-800">
+                        <span className="text-xs font-semibold text-gray-800 dark:text-slate-100">
                           {m.label}
                         </span>
                       </button>
@@ -2100,16 +2252,16 @@ function WargaBayarTagihan({
 
               {/* Info Detail Sesuai Metode Dipilih */}
               {metode === "BCA" && (
-                <div className="p-4 bg-blue-50 rounded-2xl text-sm flex items-center justify-between">
+                <div className="p-4 bg-blue-50 dark:bg-blue-950/40 rounded-2xl text-sm flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-bold text-blue-700">{CONFIG.bca.bank}</p>
-                    <p className="font-mono font-bold text-gray-900">{CONFIG.bca.norek}</p>
-                    <p className="text-xs text-gray-500">{CONFIG.bca.an}</p>
+                    <p className="text-xs font-bold text-blue-700 dark:text-blue-300">{CONFIG.bca.bank}</p>
+                    <p className="font-mono font-bold text-gray-900 dark:text-slate-100">{CONFIG.bca.norek}</p>
+                    <p className="text-xs text-gray-500 dark:text-slate-400">{CONFIG.bca.an}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleCopy(CONFIG.bca.norek, "bca")}
-                    className="px-3 py-1.5 bg-white rounded-lg text-xs font-bold text-blue-700 shadow-xs"
+                    className="px-3 py-1.5 bg-white dark:bg-slate-800 rounded-lg text-xs font-bold text-blue-700 dark:text-blue-300 shadow-xs"
                   >
                     {copied === "bca" ? "Disalin" : "Salin"}
                   </button>
@@ -2117,16 +2269,16 @@ function WargaBayarTagihan({
               )}
 
               {metode === "BRI" && (
-                <div className="p-4 bg-blue-50 rounded-2xl text-sm flex items-center justify-between">
+                <div className="p-4 bg-blue-50 dark:bg-blue-950/40 rounded-2xl text-sm flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-bold text-blue-900">{CONFIG.bri.bank}</p>
-                    <p className="font-mono font-bold text-gray-900">{CONFIG.bri.norek}</p>
-                    <p className="text-xs text-gray-500">{CONFIG.bri.an}</p>
+                    <p className="text-xs font-bold text-blue-900 dark:text-blue-300">{CONFIG.bri.bank}</p>
+                    <p className="font-mono font-bold text-gray-900 dark:text-slate-100">{CONFIG.bri.norek}</p>
+                    <p className="text-xs text-gray-500 dark:text-slate-400">{CONFIG.bri.an}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleCopy(CONFIG.bri.norek, "bri")}
-                    className="px-3 py-1.5 bg-white rounded-lg text-xs font-bold text-blue-900 shadow-xs"
+                    className="px-3 py-1.5 bg-white dark:bg-slate-800 rounded-lg text-xs font-bold text-blue-900 dark:text-blue-300 shadow-xs"
                   >
                     {copied === "bri" ? "Disalin" : "Salin"}
                   </button>
@@ -2134,21 +2286,21 @@ function WargaBayarTagihan({
               )}
 
               {metode === "QRIS" && (
-                <div className="p-4 bg-gray-50 rounded-2xl text-center space-y-2">
-                  <img
-                    src={CONFIG.qrisUrl}
-                    alt="QRIS"
-                    onClick={() => setPreviewImg(CONFIG.qrisUrl)}
-                    className="w-48 mx-auto rounded-xl border border-gray-200 cursor-pointer"
-                  />
-                  <p className="text-xs text-gray-500">
-                    Klik gambar QRIS untuk memperbesar
-                  </p>
-                </div>
+                <DynamicQrisCard
+                  staticQris={staticQris}
+                  nominal={totalBayar}
+                  subtitle={`${userProfile.nama} (${userProfile.blok})`}
+                  detail={`${jmlBulan} Bulan: ${selectedMonths
+                    .map(formatBulanLabel)
+                    .join(", ")}`}
+                  fallbackImageUrl={CONFIG.qrisUrl}
+                  onPreview={setPreviewImg}
+                  compact
+                />
               )}
 
               {metode === "Tunai" && (
-                <div className="p-4 bg-emerald-50 rounded-2xl text-xs text-emerald-800">
+                <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 rounded-2xl text-xs text-emerald-800 dark:text-emerald-300">
                   Silakan serahkan uang tunai sebesar <b>{formatRupiah(totalBayar)}</b>{" "}
                   kepada Bendahara Blok 9, lalu klik tombol konfirmasi di bawah ini.
                 </div>
@@ -2157,20 +2309,20 @@ function WargaBayarTagihan({
               {/* Upload Bukti (untuk non-tunai) */}
               {metode && metode !== "Tunai" && (
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1.5">
+                  <label className="block text-xs font-bold text-gray-700 dark:text-slate-300 mb-1.5">
                     Upload Bukti Transfer / QRIS
                   </label>
                   <input
                     type="file"
                     accept="image/*"
                     onChange={handleFile}
-                    className="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-orange-50 file:text-orange-700 file:font-bold"
+                    className="w-full text-xs text-gray-700 dark:text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-orange-50 dark:file:bg-orange-500/20 file:text-orange-700 dark:file:text-orange-300 file:font-bold"
                   />
                   {buktiBase64 && (
                     <img
                       src={buktiBase64}
                       alt="Bukti"
-                      className="mt-2 h-32 rounded-xl border border-gray-200 object-contain"
+                      className="mt-2 h-32 rounded-xl border border-gray-200 dark:border-slate-700 object-contain"
                     />
                   )}
                 </div>
@@ -2181,7 +2333,7 @@ function WargaBayarTagihan({
                 type="button"
                 disabled={busy || !metode || (metode !== "Tunai" && !buktiBase64)}
                 onClick={handleConfirm}
-                className="w-full py-3.5 rounded-2xl font-bold text-sm transition bg-orange-500 hover:bg-orange-600 text-white disabled:bg-gray-200 disabled:text-gray-400"
+                className="w-full py-3.5 rounded-2xl font-bold text-sm transition bg-orange-500 hover:bg-orange-600 text-white disabled:bg-gray-200 dark:disabled:bg-slate-800 disabled:text-gray-400 dark:disabled:text-slate-500"
               >
                 {busy ? "Mengirim..." : "Konfirmasi Pembayaran"}
               </button>
@@ -2193,120 +2345,299 @@ function WargaBayarTagihan({
   );
 }
 // ==========================================
-// WARGA 5: PENGATURAN AKUN (GANTI PASSWORD)
+// WARGA 5: PENGATURAN (TAMPILAN & INFORMASI PRIBADI)
 // ==========================================
-function WargaPengaturan({ userProfile, showToast }) {
-  const [oldPass, setOldPass] = useState("");
-  const [newPass, setNewPass] = useState("");
-  const [confirmPass, setConfirmPass] = useState("");
-  const [busy, setBusy] = useState(false);
+function WargaPengaturan({ userProfile, theme = "light", setTheme, showToast }) {
+  const [editingInfo, setEditingInfo] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState({
+    nama: userProfile.nama || "",
+    status_rumah: userProfile.status_rumah || "Milik Sendiri",
+    wifi: userProfile.wifi || "",
+    asal: userProfile.asal || "",
+    hp: userProfile.hp || "",
+    isi_rumah: userProfile.isi_rumah || "",
+  });
 
-  const handleChangePass = async (e) => {
+  const mulaiEdit = () => {
+    setFormData({
+      nama: userProfile.nama || "",
+      status_rumah: userProfile.status_rumah || "Milik Sendiri",
+      wifi: userProfile.wifi || "",
+      asal: userProfile.asal || "",
+      hp: userProfile.hp || "",
+      isi_rumah: userProfile.isi_rumah || "",
+    });
+    setEditingInfo(true);
+  };
+
+  const handleSaveInfo = async (e) => {
     e.preventDefault();
-    if (newPass !== confirmPass) {
-      showToast("Konfirmasi password baru tidak cocok.", "error");
+    if (!userProfile?.id) {
+      showToast?.("Data akun tidak ditemukan untuk disimpan.", "error");
       return;
     }
-    setBusy(true);
+    setSaving(true);
     try {
-      const cred = EmailAuthProvider.credential(
-        auth.currentUser.email,
-        toFirebasePassword(oldPass)
-      );
-      await reauthenticateWithCredential(auth.currentUser, cred);
-      await updatePassword(auth.currentUser, toFirebasePassword(newPass));
-      setOldPass("");
-      setNewPass("");
-      setConfirmPass("");
-      showToast("Password berhasil diperbarui!");
-    } catch {
-      showToast("Password lama salah atau gagal memperbarui.", "error");
+      await updateDoc(doc(db, "data_warga", userProfile.id), {
+        nama: formData.nama.trim(),
+        status_rumah: formData.status_rumah || "Milik Sendiri",
+        wifi: formData.wifi.trim(),
+        asal: formData.asal.trim(),
+        hp: formData.hp.trim(),
+        isi_rumah: formData.isi_rumah.trim(),
+      });
+      setEditingInfo(false);
+      showToast?.("Informasi pribadi berhasil diperbarui!");
+    } catch (err) {
+      console.error(err);
+      showToast?.("Gagal menyimpan informasi pribadi.", "error");
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   };
 
+  const infoItems = [
+    { no: "01", label: "NAMA LENGKAP", value: userProfile.nama || "-" },
+    { no: "02", label: "STATUS RUMAH", value: userProfile.status_rumah || "Milik Sendiri" },
+    { no: "03", label: "WIFI", value: userProfile.wifi || "-" },
+    { no: "04", label: "ASAL", value: userProfile.asal || "-" },
+    { no: "05", label: "NO HP", value: userProfile.hp || "-", tabular: true },
+    { no: "06", label: "ISI RUMAH (KELUARGA)", value: userProfile.isi_rumah || "-" },
+  ];
+
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 max-w-2xl space-y-6">
-      <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
-        <div className="w-11 h-11 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center">
-          <Settings className="w-6 h-6" />
+    <div className="max-w-3xl space-y-6">
+      {/* Kartu 1: Mode Tampilan (Day Mode / Night Mode) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-3 pb-3 border-b border-gray-100 dark:border-slate-800">
+          <div className="w-10 h-10 bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-400 rounded-xl flex items-center justify-center shrink-0">
+            {theme === "dark" ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
+          </div>
+          <div>
+            <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-slate-100">
+              Mode Tampilan
+            </h3>
+            <p className="text-xs text-gray-500 dark:text-slate-400">
+              Pilih tampilan terang (Day Mode) atau gelap (Night Mode) sesuai kenyamanan mata Anda.
+            </p>
+          </div>
         </div>
-        <div>
-          <h3 className="text-lg font-bold text-gray-900">Pengaturan Akun</h3>
-          <p className="text-xs text-gray-500">Ganti sandi dan kelola profil Anda.</p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => setTheme?.("light")}
+            className={`flex items-center gap-3.5 p-4 rounded-xl border text-left transition-all ${
+              theme === "light"
+                ? "border-orange-500 bg-orange-50/70 dark:bg-orange-500/15 ring-1 ring-orange-500"
+                : "border-gray-200 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-800/60 hover:border-gray-300 dark:hover:border-slate-600"
+            }`}
+          >
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                theme === "light"
+                  ? "bg-orange-500 text-white"
+                  : "bg-white dark:bg-slate-700 text-amber-500 border border-gray-200 dark:border-slate-600"
+              }`}
+            >
+              <Sun className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-gray-900 dark:text-slate-100">Day Mode</div>
+              <div className="text-xs text-gray-500 dark:text-slate-400">
+                Tampilan terang &amp; cerah untuk siang hari
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme?.("dark")}
+            className={`flex items-center gap-3.5 p-4 rounded-xl border text-left transition-all ${
+              theme === "dark"
+                ? "border-orange-500 bg-orange-50/70 dark:bg-orange-500/15 ring-1 ring-orange-500"
+                : "border-gray-200 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-800/60 hover:border-gray-300 dark:hover:border-slate-600"
+            }`}
+          >
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                theme === "dark"
+                  ? "bg-orange-500 text-white"
+                  : "bg-slate-900 text-slate-100"
+              }`}
+            >
+              <Moon className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-gray-900 dark:text-slate-100">Night Mode</div>
+              <div className="text-xs text-gray-500 dark:text-slate-400">
+                Tampilan gelap nyaman di mata saat malam
+              </div>
+            </div>
+          </button>
         </div>
       </div>
 
-      <div>
-        <h4 className="text-sm font-bold text-gray-800 mb-2">Informasi Profil</h4>
-        <div className="bg-gray-50 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <p className="text-[11px] font-semibold text-gray-400 uppercase">
-              Nama Lengkap
-            </p>
-            <p className="font-bold text-gray-900 mt-0.5">{userProfile.nama}</p>
+      {/* Kartu 2: Informasi Pribadi (Bernomor 01 - 06) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-100 dark:border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 rounded-xl flex items-center justify-center shrink-0">
+              <User className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-slate-100">
+                Informasi Pribadi
+              </h3>
+              <p className="text-xs text-gray-500 dark:text-slate-400">
+                {userProfile.blok || "-"} · Username: <span className="font-semibold text-orange-600 dark:text-orange-400">{userProfile.username || "-"}</span>
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-[11px] font-semibold text-gray-400 uppercase">
-              ID Warga / Username
-            </p>
-            <p className="font-bold text-orange-600 mt-0.5">
-              {userProfile.username}
-            </p>
-          </div>
-        </div>
-      </div>
 
-      <form onSubmit={handleChangePass} className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800">Ganti Password</h4>
-        <div>
-          <label className="block text-xs font-semibold text-gray-600 mb-1">
-            Password Lama
-          </label>
-          <input
-            type="password"
-            required
-            value={oldPass}
-            onChange={(e) => setOldPass(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
-          />
+          {!editingInfo && (
+            <button
+              type="button"
+              onClick={mulaiEdit}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+            >
+              <Edit2 className="w-3.5 h-3.5" />
+              <span>Edit Informasi</span>
+            </button>
+          )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">
-              Password Baru
-            </label>
-            <input
-              type="password"
-              required
-              value={newPass}
-              onChange={(e) => setNewPass(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
-            />
+
+        {!editingInfo ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {infoItems.map((item) => (
+              <div
+                key={item.no}
+                className="bg-gray-50 dark:bg-slate-800/70 rounded-xl border border-gray-100 dark:border-slate-800 p-4 flex items-start gap-3"
+              >
+                <span className="text-xs font-extrabold text-orange-600 dark:text-orange-400 tabular-nums pt-0.5 shrink-0">
+                  {item.no}.
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold text-gray-400 dark:text-slate-400 tracking-wide">
+                    {item.label}
+                  </p>
+                  <p
+                    className={`text-sm font-bold text-gray-900 dark:text-slate-100 mt-0.5 break-words ${
+                      item.tabular ? "tabular-nums" : ""
+                    }`}
+                  >
+                    {item.value}
+                  </p>
+                </div>
+              </div>
+            ))}
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">
-              Ulangi Password Baru
-            </label>
-            <input
-              type="password"
-              required
-              value={confirmPass}
-              onChange={(e) => setConfirmPass(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
-            />
-          </div>
-        </div>
-        <button
-          type="submit"
-          disabled={busy}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-sm font-bold"
-        >
-          <Lock className="w-4 h-4" />
-          {busy ? "Menyimpan..." : "Simpan Password"}
-        </button>
-      </form>
+        ) : (
+          <form onSubmit={handleSaveInfo} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1.5">
+                  01. NAMA LENGKAP
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.nama}
+                  onChange={(e) => setFormData({ ...formData, nama: e.target.value })}
+                  placeholder="Nama lengkap kepala keluarga / warga"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1.5">
+                  02. STATUS RUMAH
+                </label>
+                <select
+                  value={formData.status_rumah}
+                  onChange={(e) => setFormData({ ...formData, status_rumah: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                >
+                  <option value="Milik Sendiri">Milik Sendiri</option>
+                  <option value="Kontrak">Kontrak</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1.5">
+                  03. WIFI
+                </label>
+                <input
+                  type="text"
+                  value={formData.wifi}
+                  onChange={(e) => setFormData({ ...formData, wifi: e.target.value })}
+                  placeholder="Contoh: IndiHome / Biznet / Tidak Ada"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1.5">
+                  04. ASAL
+                </label>
+                <input
+                  type="text"
+                  value={formData.asal}
+                  onChange={(e) => setFormData({ ...formData, asal: e.target.value })}
+                  placeholder="Contoh: Surabaya / Malang / Jawa Tengah"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1.5">
+                  05. NO HP
+                </label>
+                <input
+                  type="tel"
+                  value={formData.hp}
+                  onChange={(e) => setFormData({ ...formData, hp: e.target.value })}
+                  placeholder="Contoh: 081234567890"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm tabular-nums focus:ring-2 focus:ring-orange-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1.5">
+                  06. ISI RUMAH (KELUARGA)
+                </label>
+                <input
+                  type="text"
+                  value={formData.isi_rumah}
+                  onChange={(e) => setFormData({ ...formData, isi_rumah: e.target.value })}
+                  placeholder="Contoh: Suami, Istri, 2 Anak"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingInfo(false)}
+                disabled={saving}
+                className="px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-gray-700 dark:text-slate-200 text-xs font-bold transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-bold transition-colors"
+              >
+                <Save className="w-4 h-4" />
+                <span>{saving ? "Menyimpan..." : "Simpan Perubahan"}</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 }
@@ -2326,91 +2657,91 @@ function AdminDashboard({
 
   return (
     <div className="space-y-6">
-      <div className="inline-flex items-center gap-2 bg-white border border-gray-200 px-4 py-2 rounded-full text-xs font-semibold text-gray-700 shadow-xs">
+      <div className="inline-flex items-center gap-2 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 px-4 py-2 rounded-full text-xs font-semibold text-gray-700 dark:text-slate-200 shadow-xs">
         <Clock className="w-4 h-4 text-orange-500" />
         <span>{clockLabel}</span>
       </div>
 
       {/* 3 Kartu Ringkasan */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border-2 border-blue-100 flex items-center justify-between">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border-2 border-blue-100 dark:border-blue-900/60 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-blue-600">Kas Paguyuban BSR</p>
-            <p className="text-2xl font-extrabold text-gray-900 mt-1">
+            <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">Kas Paguyuban BSR</p>
+            <p className="text-2xl font-extrabold text-gray-900 dark:text-slate-100 mt-1">
               {formatRupiah(saldoSummary.saldoPaguyuban)}
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center">
             <Wallet className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-gray-200 flex items-center justify-between">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-gray-200 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-gray-500">Kas Khusus BLOK 9</p>
-            <p className="text-2xl font-extrabold text-orange-600 mt-1">
+            <p className="text-xs font-semibold text-gray-500 dark:text-slate-400">Kas Khusus BLOK 9</p>
+            <p className="text-2xl font-extrabold text-orange-600 dark:text-orange-400 mt-1">
               {formatRupiah(saldoSummary.saldoBlok9)}
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-xl bg-orange-50 dark:bg-orange-500/15 text-orange-500 dark:text-orange-400 flex items-center justify-center">
             <Wallet className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-gray-200 flex items-center justify-between">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-gray-200 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-gray-500">Warga Aktif</p>
-            <p className="text-2xl font-extrabold text-emerald-600 mt-1">
+            <p className="text-xs font-semibold text-gray-500 dark:text-slate-400">Warga Aktif</p>
+            <p className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">
               {wargaAktif}{" "}
-              <span className="text-sm font-normal text-gray-400">KK</span>
+              <span className="text-sm font-normal text-gray-400 dark:text-slate-500">KK</span>
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
             <Users className="w-5 h-5" />
           </div>
         </div>
       </div>
 
       {/* Transaksi Terakhir */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-6">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-6">
         <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2 font-bold text-gray-900">
+          <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-slate-100">
             <Activity className="w-5 h-5 text-orange-500" />
             <span>Transaksi Terakhir</span>
           </div>
           <button
             onClick={() => setActiveTab("laporan")}
-            className="text-xs font-bold text-orange-600 hover:underline"
+            className="text-xs font-bold text-orange-600 dark:text-orange-400 hover:underline"
           >
             Lihat Semua
           </button>
         </div>
         {recentLunas.length === 0 ? (
-          <p className="text-sm text-gray-400 py-6 text-center">
+          <p className="text-sm text-gray-400 dark:text-slate-500 py-6 text-center">
             Belum ada transaksi lunas.
           </p>
         ) : (
-          <div className="divide-y divide-gray-100">
+          <div className="divide-y divide-gray-100 dark:divide-slate-800">
             {recentLunas.map((t) => (
               <div
                 key={t.id}
                 className="py-3.5 flex items-center justify-between gap-2"
               >
                 <div>
-                  <p className="font-bold text-sm text-gray-900">
+                  <p className="font-bold text-sm text-gray-900 dark:text-slate-100">
                     {t.warga_nama}{" "}
-                    <span className="font-normal text-gray-400">({t.blok})</span>
+                    <span className="font-normal text-gray-400 dark:text-slate-400">({t.blok})</span>
                   </p>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-gray-500 dark:text-slate-400">
                     Membayar bulan:{" "}
                     {(t.bulan_dibayar || []).map(formatBulanLabel).join(", ")}
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="font-bold text-sm text-emerald-600">
+                  <p className="font-bold text-sm text-emerald-600 dark:text-emerald-400">
                     + {formatRupiah(t.nominal)}
                   </p>
-                  <p className="text-[11px] text-gray-400">
+                  <p className="text-[11px] text-gray-400 dark:text-slate-500">
                     {formatTanggalIndo(t.waktu)} via {t.metode_pembayaran}
                   </p>
                 </div>
@@ -2488,15 +2819,15 @@ function AdminVerifikasi({ pembayaranList, setPreviewImg, showToast }) {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-xl font-bold text-gray-900">Verifikasi Pembayaran</h3>
-        <p className="text-sm text-gray-500">
+        <h3 className="text-xl font-bold text-gray-900 dark:text-slate-100">Verifikasi Pembayaran</h3>
+        <p className="text-sm text-gray-500 dark:text-slate-400">
           Cek dan konfirmasi bukti transfer warga sebelum masuk ke laporan.
         </p>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-gray-50 text-xs text-gray-500 uppercase border-b border-gray-200">
+          <thead className="bg-gray-50 dark:bg-slate-800/70 text-xs text-gray-500 dark:text-slate-400 uppercase border-b border-gray-200 dark:border-slate-800">
             <tr>
               <th className="px-4 py-3">Tanggal</th>
               <th className="px-4 py-3">Warga (Blok)</th>
@@ -2506,36 +2837,36 @@ function AdminVerifikasi({ pembayaranList, setPreviewImg, showToast }) {
               <th className="px-4 py-3 text-right">Aksi</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
             {pending.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-gray-400">
+                <td colSpan={6} className="px-4 py-8 text-center text-gray-400 dark:text-slate-500">
                   Tidak ada bukti transfer yang menunggu verifikasi.
                 </td>
               </tr>
             ) : (
               pending.map((p) => (
-                <tr key={p.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3.5 text-gray-500 whitespace-nowrap">
+                <tr key={p.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50">
+                  <td className="px-4 py-3.5 text-gray-500 dark:text-slate-400 whitespace-nowrap">
                     {formatTanggalIndo(p.waktu)}
                   </td>
                   <td className="px-4 py-3.5">
-                    <span className="font-bold text-gray-900">{p.warga_nama}</span>{" "}
-                    <span className="text-gray-400">({p.blok})</span>
+                    <span className="font-bold text-gray-900 dark:text-slate-100">{p.warga_nama}</span>{" "}
+                    <span className="text-gray-400 dark:text-slate-500">({p.blok})</span>
                   </td>
                   <td className="px-4 py-3.5">
-                    <div className="text-xs text-gray-500">
+                    <div className="text-xs text-gray-500 dark:text-slate-400">
                       {(p.bulan_dibayar || []).map(formatBulanLabel).join(", ")}
                     </div>
-                    <div className="font-bold text-gray-900">
+                    <div className="font-bold text-gray-900 dark:text-slate-100">
                       {formatRupiah(p.nominal)}
                     </div>
                   </td>
-                  <td className="px-4 py-3.5 text-gray-600">{p.metode_pembayaran}</td>
+                  <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300">{p.metode_pembayaran}</td>
                   <td className="px-4 py-3.5">
                     <button
                       onClick={() => setPreviewImg(p.bukti_transfer_base64)}
-                      className="px-3 py-1 bg-blue-50 text-blue-600 rounded-lg text-xs font-semibold hover:bg-blue-100"
+                      className="px-3 py-1 bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 rounded-lg text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-950/80"
                     >
                       Lihat Bukti
                     </button>
@@ -2549,7 +2880,7 @@ function AdminVerifikasi({ pembayaranList, setPreviewImg, showToast }) {
                     </button>
                     <button
                       onClick={() => handleAction(p, "Ditolak")}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs font-bold"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-950/80 text-red-600 dark:text-red-300 rounded-lg text-xs font-bold"
                     >
                       <XCircle className="w-3.5 h-3.5" /> Tolak
                     </button>
@@ -2827,27 +3158,27 @@ function AdminLaporanTagihan({ pembayaranList, wargaOnly, showToast }) {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-xl font-bold text-gray-900">Laporan Tagihan</h3>
-          <p className="text-sm text-gray-500">
+          <h3 className="text-xl font-bold text-gray-900 dark:text-slate-100">Laporan Tagihan</h3>
+          <p className="text-sm text-gray-500 dark:text-slate-400">
             Rekap status pembayaran iuran warga per bulan.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-56">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchLaporan}
               onChange={(e) => setSearchLaporan(e.target.value)}
               placeholder="Cari nama / no rumah..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-orange-500 outline-none bg-white"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 focus:ring-2 focus:ring-orange-500 outline-none bg-white dark:bg-slate-900"
             />
           </div>
           <select
             value={tahun}
             onChange={(e) => setTahun(Number(e.target.value))}
-            className="px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs font-bold"
+            className="px-3 py-2 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border border-gray-300 dark:border-slate-700 rounded-xl text-xs font-bold"
           >
             {[
               tahunSekarang - 1,
@@ -2895,11 +3226,11 @@ function AdminLaporanTagihan({ pembayaranList, wargaOnly, showToast }) {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-xs text-left">
-          <thead className="bg-gray-50 text-gray-500 uppercase border-b border-gray-200">
+          <thead className="bg-gray-50 dark:bg-slate-800/70 text-gray-500 dark:text-slate-400 uppercase border-b border-gray-200 dark:border-slate-800">
             <tr>
-              <th className="px-3 py-3 sticky left-0 bg-gray-50 z-10">Warga</th>
+              <th className="px-3 py-3 sticky left-0 bg-gray-50 dark:bg-slate-800 z-10">Warga</th>
               {BULAN_LIST.map((b) => (
                 <th key={b} className="px-2 py-3 text-center">
                   {b.slice(0, 3)}
@@ -2907,7 +3238,7 @@ function AdminLaporanTagihan({ pembayaranList, wargaOnly, showToast }) {
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
             {wargaOnly
               .filter((w) => {
                 if (!searchLaporan.trim()) return true;
@@ -2919,10 +3250,10 @@ function AdminLaporanTagihan({ pembayaranList, wargaOnly, showToast }) {
                 );
               })
               .map((w) => (
-              <tr key={w.id} className="hover:bg-gray-50">
-                <td className="px-3 py-3 sticky left-0 bg-white z-10 whitespace-nowrap">
-                  <div className="font-bold text-gray-900">{w.nama}</div>
-                  <div className="text-[11px] text-gray-500">{w.blok}</div>
+              <tr key={w.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50">
+                <td className="px-3 py-3 sticky left-0 bg-white dark:bg-slate-900 z-10 whitespace-nowrap">
+                  <div className="font-bold text-gray-900 dark:text-slate-100">{w.nama}</div>
+                  <div className="text-[11px] text-gray-500 dark:text-slate-400">{w.blok}</div>
                 </td>
                 {BULAN_LIST.map((_, i) => {
                   const ym = `${tahun}-${String(i + 1).padStart(2, "0")}`;
@@ -2930,15 +3261,15 @@ function AdminLaporanTagihan({ pembayaranList, wargaOnly, showToast }) {
                   return (
                     <td key={ym} className="px-2 py-3 text-center">
                       {st === "LUNAS" ? (
-                        <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold">
+                        <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold">
                           ✓
                         </span>
                       ) : st === "PROSES" ? (
-                        <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 font-bold">
+                        <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-bold">
                           P
                         </span>
                       ) : (
-                        <span className="text-gray-300">-</span>
+                        <span className="text-gray-300 dark:text-slate-600">-</span>
                       )}
                     </td>
                   );
@@ -3242,19 +3573,19 @@ const [searchWarga, setSearchWarga] = useState("");
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-xl font-bold text-gray-900">Data Warga</h3>
-          <p className="text-sm text-gray-500">Kelola daftar warga Blok 9.</p>
+          <h3 className="text-xl font-bold text-gray-900 dark:text-slate-100">Data Warga</h3>
+          <p className="text-sm text-gray-500 dark:text-slate-400">Kelola daftar warga Blok 9.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-56">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchWarga}
               onChange={(e) => setSearchWarga(e.target.value)}
               placeholder="Cari nama / no rumah..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-orange-500 outline-none bg-white"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 focus:ring-2 focus:ring-orange-500 outline-none bg-white dark:bg-slate-900"
             />
           </div>
 
@@ -3315,12 +3646,12 @@ const [searchWarga, setSearchWarga] = useState("");
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto space-y-3.5"
+            className="bg-white dark:bg-slate-900 border border-transparent dark:border-slate-800 rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto space-y-3.5"
           >
-            <h3 className="font-bold text-lg text-gray-900">Edit Data Warga</h3>
+            <h3 className="font-bold text-lg text-gray-900 dark:text-slate-100">Edit Data Warga</h3>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">
+              <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                 Nama Lengkap
               </label>
               <input
@@ -3329,11 +3660,11 @@ const [searchWarga, setSearchWarga] = useState("");
                 placeholder="Nama Lengkap"
                 value={editing.nama || ""}
                 onChange={(e) => setEditing({ ...editing, nama: e.target.value })}
-                className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm"
+                className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
               />
             </div>
 <div>
-             <label className="block text-xs font-semibold text-gray-600 mb-1">
+             <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                Username
              </label>
              <input
@@ -3341,12 +3672,12 @@ const [searchWarga, setSearchWarga] = useState("");
                placeholder="Contoh: warga56"
                value={editing.username || ""}
                onChange={(e) => setEditing({ ...editing, username: e.target.value })}
-               className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm"
+               className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
              />
            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                   Blok / No.
                 </label>
                 <input
@@ -3355,11 +3686,11 @@ const [searchWarga, setSearchWarga] = useState("");
                   placeholder="Blok 9 / 1"
                   value={editing.blok || ""}
                   onChange={(e) => setEditing({ ...editing, blok: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                   No. HP
                 </label>
                 <input
@@ -3367,14 +3698,14 @@ const [searchWarga, setSearchWarga] = useState("");
                   placeholder="08..."
                   value={editing.hp || ""}
                   onChange={(e) => setEditing({ ...editing, hp: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                   Status Rumah
                 </label>
                 <select
@@ -3382,14 +3713,14 @@ const [searchWarga, setSearchWarga] = useState("");
                   onChange={(e) =>
                     setEditing({ ...editing, status_rumah: e.target.value })
                   }
-                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm bg-white"
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100"
                 >
                   <option value="Milik Sendiri">Milik Sendiri</option>
                   <option value="Kontrak">Kontrak</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                   WiFi yang Dipakai
                 </label>
                 <input
@@ -3397,13 +3728,13 @@ const [searchWarga, setSearchWarga] = useState("");
                   placeholder="IndiHome / Biznet / -"
                   value={editing.wifi || ""}
                   onChange={(e) => setEditing({ ...editing, wifi: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm"
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">
+              <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                 Asal
               </label>
               <input
@@ -3411,12 +3742,12 @@ const [searchWarga, setSearchWarga] = useState("");
                 placeholder="Contoh: Lamongan / Surabaya"
                 value={editing.asal || ""}
                 onChange={(e) => setEditing({ ...editing, asal: e.target.value })}
-                className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm"
+                className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">
+              <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                 Isi Rumah (Keluarga)
               </label>
               <input
@@ -3426,12 +3757,12 @@ const [searchWarga, setSearchWarga] = useState("");
                 onChange={(e) =>
                   setEditing({ ...editing, isi_rumah: e.target.value })
                 }
-                className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm"
+                className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">
+              <label className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">
                 Status Akun
               </label>
               <select
@@ -3439,7 +3770,7 @@ const [searchWarga, setSearchWarga] = useState("");
                 onChange={(e) =>
                   setEditing({ ...editing, status: e.target.value })
                 }
-                className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm bg-white"
+                className="w-full px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100"
               >
                 <option value="Aktif">Aktif</option>
                 <option value="Tidak Aktif">Tidak Aktif</option>
@@ -3450,7 +3781,7 @@ const [searchWarga, setSearchWarga] = useState("");
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="flex-1 py-2.5 bg-gray-100 rounded-xl text-sm font-semibold"
+                className="flex-1 py-2.5 bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 rounded-xl text-sm font-semibold"
               >
                 Batal
               </button>
@@ -3466,9 +3797,9 @@ const [searchWarga, setSearchWarga] = useState("");
       )}
 
       {/* Tabel Data Warga */}
-      <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-gray-50 text-xs text-gray-500 uppercase border-b border-gray-200">
+          <thead className="bg-gray-50 dark:bg-slate-800/70 text-xs text-gray-500 dark:text-slate-400 uppercase border-b border-gray-200 dark:border-slate-800">
             <tr>
               <th className="px-4 py-3 whitespace-nowrap">Nama Lengkap</th>
               <th className="px-4 py-3 whitespace-nowrap">Blok/No</th>
@@ -3482,7 +3813,7 @@ const [searchWarga, setSearchWarga] = useState("");
               <th className="px-4 py-3 text-right whitespace-nowrap">Aksi</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
             {wargaOnly
               .filter((w) => {
                 if (!searchWarga.trim()) return true;
@@ -3494,45 +3825,45 @@ const [searchWarga, setSearchWarga] = useState("");
                 );
               })
               .map((w) => (
-              <tr key={w.id} className="hover:bg-gray-50">
-                <td className="px-4 py-3.5 font-bold text-gray-900 whitespace-nowrap">
+              <tr key={w.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50">
+                <td className="px-4 py-3.5 font-bold text-gray-900 dark:text-slate-100 whitespace-nowrap">
                   {w.nama}
                 </td>
-                <td className="px-4 py-3.5 text-gray-600 whitespace-nowrap">
+                <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300 whitespace-nowrap">
                   {w.blok}
                 </td>
-                <td className="px-4 py-3.5 font-mono text-xs text-orange-600 font-semibold whitespace-nowrap">
+                <td className="px-4 py-3.5 font-mono text-xs text-orange-600 dark:text-orange-400 font-semibold whitespace-nowrap">
                   {w.username}
                 </td>
-                <td className="px-4 py-3.5 text-gray-600 whitespace-nowrap">
+                <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300 whitespace-nowrap">
                   {w.hp || "-"}
                 </td>
                 <td className="px-4 py-3.5 whitespace-nowrap">
                   <span
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
                       w.status_rumah === "Kontrak"
-                        ? "bg-amber-50 text-amber-700"
-                        : "bg-blue-50 text-blue-700"
+                        ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300"
+                        : "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300"
                     }`}
                   >
                     {w.status_rumah || "Milik Sendiri"}
                   </span>
                 </td>
-                <td className="px-4 py-3.5 text-gray-600 whitespace-nowrap">
+                <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300 whitespace-nowrap">
                   {w.wifi || "-"}
                 </td>
-                <td className="px-4 py-3.5 text-gray-600 whitespace-nowrap">
+                <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300 whitespace-nowrap">
                   {w.asal || "-"}
                 </td>
-                <td className="px-4 py-3.5 text-gray-600 min-w-[180px]">
+                <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300 min-w-[180px]">
                   {w.isi_rumah || "-"}
                 </td>
                 <td className="px-4 py-3.5 whitespace-nowrap">
                   <span
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
                       w.status === "Tidak Aktif"
-                        ? "bg-red-50 text-red-600"
-                        : "bg-emerald-50 text-emerald-700"
+                        ? "bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-300"
+                        : "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300"
                     }`}
                   >
                     {w.status || "Aktif"}
@@ -3544,7 +3875,7 @@ const [searchWarga, setSearchWarga] = useState("");
                       href={`https://wa.me/${formatWaNumber(w.hp)}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg"
+                      className="inline-flex p-1.5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 rounded-lg"
                     >
                       <MessageCircle className="w-4 h-4" />
                     </a>
@@ -3561,7 +3892,7 @@ const [searchWarga, setSearchWarga] = useState("");
                   )}
                   <button
                     onClick={() => setEditing(w)}
-                    className="inline-flex p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"
+                    className="inline-flex p-1.5 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-lg"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
@@ -3718,21 +4049,21 @@ const [searchNunggak, setSearchNunggak] = useState("");
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-xl font-bold text-gray-900">Warga Nunggak</h3>
-          <p className="text-sm text-gray-500">
+          <h3 className="text-xl font-bold text-gray-900 dark:text-slate-100">Warga Nunggak</h3>
+          <p className="text-sm text-gray-500 dark:text-slate-400">
             Daftar warga yang belum melunasi iuran sampai bulan ini ({listNunggak.length} rumah).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-56">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchNunggak}
               onChange={(e) => setSearchNunggak(e.target.value)}
               placeholder="Cari nama / no rumah..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-orange-500 outline-none bg-white"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 focus:ring-2 focus:ring-orange-500 outline-none bg-white dark:bg-slate-900"
             />
           </div>
           <button
@@ -3753,9 +4084,9 @@ const [searchNunggak, setSearchNunggak] = useState("");
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 overflow-x-auto">
       <table className="w-full text-sm text-left">
-          <thead className="bg-gray-50 text-xs text-gray-500 uppercase border-b border-gray-200">
+          <thead className="bg-gray-50 dark:bg-slate-800/70 text-xs text-gray-500 dark:text-slate-400 uppercase border-b border-gray-200 dark:border-slate-800">
             <tr>
               <th className="px-4 py-3">Nama Lengkap</th>
               <th className="px-4 py-3">Blok/No</th>
@@ -3764,10 +4095,10 @@ const [searchNunggak, setSearchNunggak] = useState("");
               <th className="px-4 py-3 text-right">Ingatkan WA</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
             {filteredNunggak.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-gray-400">
+                <td colSpan={5} className="px-4 py-8 text-center text-gray-400 dark:text-slate-500">
                   {searchNunggak
                     ? "Data warga tidak ditemukan."
                     : "Semua warga aktif sudah lunas sampai bulan ini!"}
@@ -3783,20 +4114,20 @@ const [searchNunggak, setSearchNunggak] = useState("");
                     .join(", ")}). Terima kasih.`
                 );
                 return (
-                  <tr key={w.id} className="hover:bg-gray-50">
-                    <td className="px-4 py-3.5 font-bold text-gray-900">
+                  <tr key={w.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50">
+                    <td className="px-4 py-3.5 font-bold text-gray-900 dark:text-slate-100">
                       {w.nama}
                     </td>
-                    <td className="px-4 py-3.5 text-gray-600">{w.blok}</td>
+                    <td className="px-4 py-3.5 text-gray-600 dark:text-slate-300">{w.blok}</td>
                     <td className="px-4 py-3.5">
-                      <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-red-50 text-red-600">
+                      <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-300">
                         {w.bulanNunggak.length} Bulan
                       </span>
-                      <div className="text-xs text-gray-500 mt-1">
+                      <div className="text-xs text-gray-500 dark:text-slate-400 mt-1">
                         {w.bulanNunggak.map(formatYmLabel).join(", ")}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 font-bold text-red-600">
+                    <td className="px-4 py-3.5 font-bold text-red-600 dark:text-red-400">
                       {fmtRp(w.totalNunggak)}
                     </td>
                     <td className="px-4 py-3.5 text-right">
@@ -3810,7 +4141,7 @@ const [searchNunggak, setSearchNunggak] = useState("");
                           <MessageCircle className="w-3.5 h-3.5" /> Kirim WA
                         </a>
                       ) : (
-                        <span className="text-xs text-gray-400">No HP kosong</span>
+                        <span className="text-xs text-gray-400 dark:text-slate-500">No HP kosong</span>
                       )}
                     </td>
                   </tr>
@@ -3867,12 +4198,12 @@ function AdminSetorKas({ setorKasList, saldoSummary, showToast }) {
 
       <form
         onSubmit={handleSubmit}
-        className="bg-white p-5 rounded-2xl border border-gray-200 grid grid-cols-1 sm:grid-cols-5 gap-3"
+        className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-gray-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-5 gap-3"
       >
         <select
           value={jenisKas}
           onChange={(e) => setJenisKas(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-gray-300 text-sm"
+          className="px-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
         >
           <option value="paguyuban">Kas Paguyuban BSR</option>
           <option value="blok9">Kas Khusus BLOK 9</option>
@@ -3880,7 +4211,7 @@ function AdminSetorKas({ setorKasList, saldoSummary, showToast }) {
         <select
           value={tipe}
           onChange={(e) => setTipe(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-gray-300 text-sm"
+          className="px-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
         >
           <option value="Pengeluaran">Setor / Pengeluaran</option>
           <option value="Pemasukan">Pemasukan Tambahan</option>
@@ -3890,7 +4221,7 @@ function AdminSetorKas({ setorKasList, saldoSummary, showToast }) {
           required
           value={tanggal}
           onChange={(e) => setTanggal(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-gray-300 text-sm"
+          className="px-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
         />
         <input
           type="number"
@@ -3898,7 +4229,7 @@ function AdminSetorKas({ setorKasList, saldoSummary, showToast }) {
           placeholder="Nominal (Rp)"
           value={nominal}
           onChange={(e) => setNominal(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-gray-300 text-sm"
+          className="px-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
         />
         <input
           type="text"
@@ -3906,7 +4237,7 @@ function AdminSetorKas({ setorKasList, saldoSummary, showToast }) {
           placeholder="Keterangan (mis: Setor ke Paguyuban)"
           value={keterangan}
           onChange={(e) => setKeterangan(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-gray-300 text-sm sm:col-span-4"
+          className="px-3 py-2 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm sm:col-span-4"
         />
         <button
           type="submit"
@@ -3916,9 +4247,9 @@ function AdminSetorKas({ setorKasList, saldoSummary, showToast }) {
         </button>
       </form>
 
-      <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-gray-50 text-xs text-gray-500 uppercase border-b border-gray-200">
+          <thead className="bg-gray-50 dark:bg-slate-800/70 text-xs text-gray-500 dark:text-slate-400 uppercase border-b border-gray-200 dark:border-slate-800">
             <tr>
               <th className="px-4 py-3">Tanggal</th>
               <th className="px-4 py-3">Dompet Kas</th>
@@ -3927,17 +4258,17 @@ function AdminSetorKas({ setorKasList, saldoSummary, showToast }) {
               <th className="px-4 py-3 text-right">Hapus</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
             {setorKasList.map((s) => (
-              <tr key={s.id}>
-                <td className="px-4 py-3 text-gray-500">{s.tanggal}</td>
-                <td className="px-4 py-3 font-semibold">
+              <tr key={s.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50">
+                <td className="px-4 py-3 text-gray-500 dark:text-slate-400">{s.tanggal}</td>
+                <td className="px-4 py-3 font-semibold text-gray-900 dark:text-slate-100">
                   {s.jenis_kas === "paguyuban" ? "Kas Paguyuban" : "Kas Blok 9"}
                 </td>
-                <td className="px-4 py-3">{s.keterangan}</td>
+                <td className="px-4 py-3 text-gray-700 dark:text-slate-300">{s.keterangan}</td>
                 <td
                   className={`px-4 py-3 text-right font-bold ${
-                    s.tipe === "Pemasukan" ? "text-emerald-600" : "text-red-600"
+                    s.tipe === "Pemasukan" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
                   }`}
                 >
                   {s.tipe === "Pemasukan" ? "+" : "-"} {formatRupiah(s.nominal)}
@@ -3945,7 +4276,7 @@ function AdminSetorKas({ setorKasList, saldoSummary, showToast }) {
                 <td className="px-4 py-3 text-right">
                   <button
                     onClick={() => deleteDoc(doc(db, "setor_kas", s.id))}
-                    className="text-red-500 hover:text-red-700"
+                    className="text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -3981,12 +4312,12 @@ function PengumumanView({ isAdmin, list, showToast }) {
 
   return (
     <div className="space-y-5 max-w-3xl">
-      <h3 className="text-xl font-bold text-gray-900">Pengumuman BLOK 9 BSR</h3>
+      <h3 className="text-xl font-bold text-gray-900 dark:text-slate-100">Pengumuman BLOK 9 BSR</h3>
 
       {isAdmin && (
         <form
           onSubmit={handleAdd}
-          className="bg-white p-5 rounded-2xl border border-gray-200 space-y-3"
+          className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-gray-200 dark:border-slate-800 space-y-3"
         >
           <input
             type="text"
@@ -3994,7 +4325,7 @@ function PengumumanView({ isAdmin, list, showToast }) {
             placeholder="Judul Pengumuman (mis: Kerja Bakti Rutin)"
             value={judul}
             onChange={(e) => setJudul(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
           />
           <textarea
             required
@@ -4002,7 +4333,7 @@ function PengumumanView({ isAdmin, list, showToast }) {
             placeholder="Isi pengumuman untuk seluruh warga..."
             value={isi}
             onChange={(e) => setIsi(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
           />
           <button
             type="submit"
@@ -4015,25 +4346,25 @@ function PengumumanView({ isAdmin, list, showToast }) {
 
       <div className="space-y-3">
         {list.length === 0 ? (
-          <p className="text-sm text-gray-400">Belum ada pengumuman.</p>
+          <p className="text-sm text-gray-400 dark:text-slate-500">Belum ada pengumuman.</p>
         ) : (
           list.map((item) => (
             <div
               key={item.id}
-              className="bg-white rounded-2xl border border-gray-200 border-l-4 border-l-orange-500 p-5 shadow-xs flex justify-between gap-4"
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 border-l-4 border-l-orange-500 p-5 shadow-xs flex justify-between gap-4"
             >
               <div>
-                <h4 className="font-bold text-gray-900">{item.judul}</h4>
-                <p className="text-sm text-gray-600 mt-1">{item.isi}</p>
+                <h4 className="font-bold text-gray-900 dark:text-slate-100">{item.judul}</h4>
+                <p className="text-sm text-gray-600 dark:text-slate-300 mt-1">{item.isi}</p>
               </div>
               <div className="flex flex-col items-end gap-2 shrink-0">
-                <span className="px-2.5 py-1 rounded-lg bg-orange-50 text-orange-600 text-xs font-semibold">
+                <span className="px-2.5 py-1 rounded-lg bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-400 text-xs font-semibold">
                   {formatTanggalIndo(item.tanggal)}
                 </span>
                 {isAdmin && (
                   <button
                     onClick={() => deleteDoc(doc(db, "pengumuman", item.id))}
-                    className="text-red-500 hover:text-red-700"
+                    className="text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -4065,14 +4396,14 @@ function TataTertibView({ isAdmin, list, showToast }) {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 max-w-3xl space-y-6">
-      <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
-        <div className="w-11 h-11 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-6 sm:p-8 max-w-3xl space-y-6">
+      <div className="flex items-center gap-3 pb-4 border-b border-gray-100 dark:border-slate-800">
+        <div className="w-11 h-11 bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 rounded-xl flex items-center justify-center">
           <BookOpen className="w-6 h-6" />
         </div>
         <div>
-          <h3 className="text-lg font-bold text-gray-900">Tata Tertib Warga</h3>
-          <p className="text-xs text-gray-500">Peraturan lingkungan BLOK 9 BSR</p>
+          <h3 className="text-lg font-bold text-gray-900 dark:text-slate-100">Tata Tertib Warga</h3>
+          <p className="text-xs text-gray-500 dark:text-slate-400">Peraturan lingkungan BLOK 9 BSR</p>
         </div>
       </div>
 
@@ -4084,7 +4415,7 @@ function TataTertibView({ isAdmin, list, showToast }) {
             placeholder="Tambah poin tata tertib baru..."
             value={isi}
             onChange={(e) => setIsi(e.target.value)}
-            className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
+            className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 text-sm"
           />
           <button
             type="submit"
@@ -4097,15 +4428,15 @@ function TataTertibView({ isAdmin, list, showToast }) {
 
       <div className="space-y-4">
         {list.length === 0 ? (
-          <p className="text-sm text-gray-400">Belum ada tata tertib yang ditambahkan.</p>
+          <p className="text-sm text-gray-400 dark:text-slate-500">Belum ada tata tertib yang ditambahkan.</p>
         ) : (
           list.map((item, idx) => (
             <div key={item.id} className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
-                <span className="w-7 h-7 rounded-full bg-orange-100 text-orange-600 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                <span className="w-7 h-7 rounded-full bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
                   {idx + 1}
                 </span>
-                <p className="text-sm text-gray-700 leading-relaxed">{item.isi}</p>
+                <p className="text-sm text-gray-700 dark:text-slate-300 leading-relaxed">{item.isi}</p>
               </div>
               {isAdmin && (
   <button
